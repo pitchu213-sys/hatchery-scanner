@@ -6,22 +6,15 @@ import ChariotAllocation from './ChariotAllocation'
 import type { TriageState } from '@/lib/chariot-allocation'
 import type { ScannerLot } from '@/lib/lot-qr'
 
-const auth = () => {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  if (!url || !key) throw new Error('La connexion Hatchery doit être configurée.')
-  return createClient(url, key)
-}
-
 const today = () => {
   const date = new Date()
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 }
 
 export default function Step2Triage({ lotData }: { lotData: ScannerLot }) {
-  const [client] = useState(() => {
-    try { return auth() } catch { return null }
-  })
+  const [client, setClient] = useState<ReturnType<typeof createClient> | null>(null)
+  const [connectionAttempt, setConnectionAttempt] = useState(0)
+  const [connectionError, setConnectionError] = useState('')
   const [token, setToken] = useState<string | null>(null)
   const [checkingSession, setCheckingSession] = useState(true)
   const [state, setState] = useState<TriageState | null>(null)
@@ -37,10 +30,27 @@ export default function Step2Triage({ lotData }: { lotData: ScannerLot }) {
   const format = (qty: number) => qty.toLocaleString('fr-FR')
 
   useEffect(() => {
-    if (!client) {
-      setCheckingSession(false)
-      return
+    const controller = new AbortController()
+    setCheckingSession(true)
+    setConnectionError('')
+    async function connect() {
+      try {
+        const res = await fetch('/api/triage/session-config', { signal: controller.signal, cache: 'no-store' })
+        if (!res.ok) throw new Error()
+        const { url, publicKey } = await res.json()
+        if (!controller.signal.aborted) setClient(createClient(url, publicKey))
+      } catch {
+        if (controller.signal.aborted) return
+        setConnectionError('Connexion Hatchery indisponible. Réessayez.')
+        setCheckingSession(false)
+      }
     }
+    void connect()
+    return () => controller.abort()
+  }, [connectionAttempt])
+
+  useEffect(() => {
+    if (!client) return
     const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
       setToken(session?.access_token ?? null)
       setCheckingSession(false)
@@ -115,7 +125,13 @@ export default function Step2Triage({ lotData }: { lotData: ScannerLot }) {
     <section className="space-y-5 rounded-2xl bg-white p-5 shadow-sm">
       <h2 className="text-xl font-bold">Triage OAC</h2>
       {checkingSession && <p role="status">Vérification de la session…</p>}
-      {!checkingSession && !client && <p role="alert">La connexion Hatchery doit être configurée.</p>}
+      {!checkingSession && connectionError && (
+        <div className="space-y-2">
+          <p role="alert">{connectionError}</p>
+          <button type="button" className="font-semibold text-indigo-700"
+            onClick={() => setConnectionAttempt(attempt => attempt + 1)}>Réessayer</button>
+        </div>
+      )}
       {!checkingSession && client && !token && (
         <form className="space-y-3" onSubmit={signIn}>
           <p>Connectez-vous avec votre compte Hatchery App.</p>
