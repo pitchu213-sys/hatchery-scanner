@@ -4,8 +4,8 @@ import { useState, useEffect, useId, useRef } from 'react'
 import { BoltIcon } from '@heroicons/react/24/outline'
 
 interface CameraScannerProps {
-  onScan?: (code: string) => void
-  onScanSuccess?: (code: string) => void
+  onScan?: (code: string, isQr?: boolean) => void
+  onScanSuccess?: (code: string, isQr?: boolean) => void
   hint?: string
   instruction?: string
   title?: string
@@ -13,6 +13,7 @@ interface CameraScannerProps {
   onManualOpen?: () => void
   qrOnly?: boolean
   barcodeOnly?: boolean
+  allowManualInput?: boolean
 }
 
 export default function CameraScanner({
@@ -25,6 +26,7 @@ export default function CameraScanner({
   onManualOpen,
   qrOnly = false,
   barcodeOnly = false,
+  allowManualInput = !qrOnly && !barcodeOnly,
 }: CameraScannerProps) {
   const effectiveOnScan = onScan || onScanSuccess || (() => {})
   const displayHint = instruction || hint
@@ -90,7 +92,7 @@ export default function CameraScanner({
         await scanner.start(
           { facingMode: 'environment' },
           config,
-          (decodedText: string) => {
+          (decodedText, result) => {
             if (!isMounted) return
             const now = Date.now()
             // Throttle duplicate scans of the exact same code within 1.5s
@@ -99,7 +101,8 @@ export default function CameraScanner({
             }
             lastScannedRef.current = decodedText
             lastScannedTimeRef.current = now
-            onDecode.current(decodedText)
+            const format = result.result.format?.format
+            onDecode.current(decodedText, format === undefined ? undefined : format === Html5QrcodeSupportedFormats.QR_CODE)
           },
           () => {}
         )
@@ -192,7 +195,7 @@ export default function CameraScanner({
           {displayHint}
         </span>
 
-        {qrOnly || barcodeOnly ? <div className="w-9" /> : onManualOpen ? (
+        {!allowManualInput ? <div className="w-9" /> : onManualOpen ? (
           <button
             onClick={onManualOpen}
             className="px-3 py-1.5 rounded-xl bg-indigo-600/90 text-white border border-indigo-400 text-xs font-bold backdrop-blur-md hover:bg-indigo-600 active:scale-95 transition-all"
@@ -209,7 +212,7 @@ export default function CameraScanner({
         )}
       </div>
 
-      {!qrOnly && !barcodeOnly && showManualInput && (
+      {allowManualInput && showManualInput && (
         <div className="absolute inset-0 bg-slate-950/90 backdrop-blur-md z-30 p-4 flex flex-col justify-center items-center pointer-events-auto">
           <div className="bg-slate-900 border border-slate-700 p-4 rounded-2xl w-full max-w-xs space-y-3 shadow-2xl">
             <h4 className="text-sm font-bold text-white text-center">Saisie Manuelle ID</h4>

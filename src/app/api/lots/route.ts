@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { lotIdPattern } from '@/lib/lot-qr'
-
-const hatcheryId = '11111111-1111-1111-1111-111111111111'
+import { scannerHatcheryId as hatcheryId } from '@/lib/scanner-access'
 
 export async function GET(req: Request) {
   try {

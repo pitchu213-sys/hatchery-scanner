@@ -1,32 +1,26 @@
 import { NextResponse } from 'next/server'
 import { lotIdPattern } from '@/lib/lot-qr'
 import { supabaseAdmin as db } from '@/lib/supabase'
+import { getScannerActor, scannerError as errorResponse } from '@/lib/scanner-access'
 
-const errorResponse = (error: string, status: number) => NextResponse.json({ error }, { status })
 const triageSelection = 'id, bon_triage, incube'
 
 async function getContext(req: Request, lotId: unknown) {
-  const token = req.headers.get('authorization')?.match(/^Bearer (.+)$/i)?.[1]
-  if (!token) return { error: errorResponse('Connectez-vous à Hatchery.', 401) }
-  const { data: { user }, error } = await db.auth.getUser(token)
-  if (error || !user) return { error: errorResponse('Reconnectez-vous à Hatchery.', 401) }
+  const context = await getScannerActor(req)
+  if (context.error) return { error: context.error }
   if (typeof lotId !== 'string' || !lotIdPattern.test(lotId)) {
     return { error: errorResponse('Réception invalide.', 400) }
   }
 
-  const [profile, lot] = await Promise.all([
-    db.from('profiles').select('role, hatchery_id').eq('user_id', user.id).maybeSingle(),
-    db.from('lots').select('id, hatchery_id, closed_at').eq('id', lotId).maybeSingle(),
-  ])
-  if (profile.error || lot.error) throw profile.error || lot.error
+  const lot = await db.from('lots').select('id, hatchery_id, closed_at').eq('id', lotId).maybeSingle()
+  if (lot.error) throw lot.error
   if (!lot.data) return { error: errorResponse('Réception introuvable.', 404) }
-  if (!profile.data || (profile.data.role !== 'super_admin'
-    && (profile.data.role !== 'hatchery_head' || profile.data.hatchery_id !== lot.data.hatchery_id))) {
+  if (!context.isSuperAdmin && context.hatcheryId !== lot.data.hatchery_id) {
     return { error: errorResponse('Accès interdit à ce couvoir.', 403) }
   }
   if (lot.data.closed_at) return { error: errorResponse('Cette réception est clôturée.', 409) }
 
-  return { lotId, hatcheryId: lot.data.hatchery_id as string, actor: user.id }
+  return { lotId, hatcheryId: lot.data.hatchery_id as string, actor: context.actor }
 }
 
 async function getTriageState(lotId: string) {
@@ -64,10 +58,11 @@ async function getChariot(hatcheryId: string, field: 'number' | 'barcode', value
     return NextResponse.json({ chariot: null })
   }
 
-  const { data: load, error: loadError } = await db.from('scanner_chariot_loads').select('id')
+  const { data: load, error: loadError } = await db.from('scanner_chariot_loads').select('id, incubation_confirmed_at')
     .eq('chariot_id', cart.id).is('closed_at', null).maybeSingle()
   if (loadError) throw loadError
   if (!load) return NextResponse.json({ chariot: { ...cart, contents: [] } })
+  if (load.incubation_confirmed_at) return errorResponse('Ce chariot est déjà en incubation.', 409)
 
   const { data, error: contentsError } = await db.from('scanner_allocations')
     .select('triages!inner(lots!inner(id, bon_reception_no)), scanner_allocation_plateaux(position, quantity)')
