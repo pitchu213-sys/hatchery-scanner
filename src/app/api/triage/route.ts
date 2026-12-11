@@ -65,15 +65,17 @@ async function getChariot(hatcheryId: string, field: 'number' | 'barcode', value
   if (load.incubation_confirmed_at) return errorResponse('Ce chariot est déjà en incubation.', 409)
 
   const { data, error: contentsError } = await db.from('scanner_allocations')
-    .select('triages!inner(lots!inner(id, bon_reception_no)), scanner_allocation_plateaux(position, quantity)')
+    .select('triages!inner(lots!inner(id, bon_reception_no, code_rotation, rotation_code, reception_date)), scanner_allocation_plateaux(position, quantity)')
     .eq('load_id', load.id)
   if (contentsError) throw contentsError
   const rows = data as unknown as {
-    triages: { lots: { id: string; bon_reception_no: string } }
+    triages: { lots: { id: string; bon_reception_no: string; code_rotation: string | null; rotation_code: string | null; reception_date: string } }
     scanner_allocation_plateaux: { position: number; quantity: number }[]
   }[]
   const contents = rows.flatMap(row => row.scanner_allocation_plateaux.map(plateau => ({
     ...plateau, lot_id: row.triages.lots.id, reception: row.triages.lots.bon_reception_no,
+    lot: row.triages.lots.code_rotation?.trim() || row.triages.lots.rotation_code?.trim() || row.triages.lots.bon_reception_no,
+    reception_date: row.triages.lots.reception_date,
   })))
   return NextResponse.json({ chariot: { ...cart, contents } })
 }

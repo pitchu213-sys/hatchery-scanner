@@ -2,8 +2,10 @@
 
 import { useRef, useState } from 'react'
 import CameraScanner from '@/components/CameraScanner'
+import ChariotRack, { ReceptionComposition } from '@/components/ChariotRack'
+import { previewContents, rackReceptions, receptionColor } from '@/lib/chariot-visual'
 import {
-  capacityAt, plateauCount, quantityAt, suggestPlateaux,
+  capacityAt, plateauCount, suggestPlateaux,
   type Chariot, type TriageState,
 } from '@/lib/chariot-allocation'
 import type { ScannerLot } from '@/lib/lot-qr'
@@ -40,6 +42,11 @@ export default function ChariotAllocation({ lot, state, setState, request }: Pro
     total + capacityAt(chariot.contents, position, lot.id), 0) : 0
   const quantity = Object.values(proposal).reduce((total, value) => total + value, 0)
   const maximum = Math.min(remaining, capacity)
+  const preview = previewContents(chariot?.contents ?? [], proposal, {
+    lot_id: lot.id, reception: lot.bon_reception_no,
+    lot: lot.code_rotation?.trim() || lot.rotation_code?.trim() || lot.bon_reception_no,
+    reception_date: lot.reception_date,
+  })
   const status = remaining === 0 ? 'Affectation terminée' : assigned ? 'Affectation en cours' : 'Triage enregistré'
 
   function openChariot(cart: Chariot) {
@@ -178,30 +185,10 @@ export default function ChariotAllocation({ lot, state, setState, request }: Pro
                 setProposal(suggestPlateaux(chariot.contents, lot.id, amount))
               }} />
           </label>
-          <div className="grid grid-cols-2 gap-3">
-            {['Avant', 'Arrière'].map((side, index) => (
-              <div key={side} className="space-y-2">
-                <h4 className="text-sm font-semibold">{side}</h4>
-                <div className="grid grid-cols-3 gap-1 sm:grid-cols-4">
-                  {positions.slice(index * 16, index * 16 + 16).map(position => {
-                    const current = quantityAt(chariot.contents, position)
-                    const proposed = proposal[position] ?? 0
-                    const receptions = new Set(chariot.contents.filter(item => item.position === position).map(item => item.lot_id))
-                    if (proposed) receptions.add(lot.id)
-                    const label = receptions.size > 1 ? 'Mixte' : current + proposed === 150 ? 'Pleine'
-                      : current + proposed > 0 ? 'À compléter' : 'Vide'
-                    return (
-                      <button type="button" key={position} onClick={() => setSelected(position)}
-                        aria-label={`${side} ${position - index * 16}, ${label}, ${current + proposed} OAC`}
-                        className={`rounded p-1 text-center text-xs ${proposed ? 'bg-indigo-100 text-indigo-900' : 'bg-slate-100'} ${selected === position ? 'ring-2 ring-indigo-600' : ''}`}>
-                        <strong>{position - index * 16}</strong><br />{current + proposed}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
+          <button type="button" className={button + ' w-full'} disabled={busy || maximum === 0}
+            onClick={() => setProposal(suggestPlateaux(chariot.contents, lot.id, maximum))}>Compléter le chariot</button>
+          <ChariotRack contents={preview} proposal={proposal} selected={selected} onSelect={setSelected} />
+          <ReceptionComposition contents={preview} proposedId={lot.id} proposedQuantity={quantity} />
           <button type="button" className={button} disabled={busy}
             onClick={() => { setEditing(!editing); if (selected === null) setSelected(1) }}>
             {editing ? 'Terminer l’ajustement' : 'Ajuster les plateaux'}
@@ -209,8 +196,8 @@ export default function ChariotAllocation({ lot, state, setState, request }: Pro
           {selected !== null && (
             <div className="space-y-2 rounded-xl bg-slate-100 p-3 text-sm">
               <h4 className="font-semibold">Plateau {selected <= 16 ? 'avant' : 'arrière'} n° {((selected - 1) % 16) + 1}</h4>
-              {chariot.contents.filter(item => item.position === selected).map((item, index) => (
-                <p key={index}>{item.reception} · {item.quantity} OAC</p>
+              {rackReceptions(preview.filter(item => item.position === selected)).map(item => (
+                <p key={item.lot_id} className="flex items-center gap-2"><span className="h-3 w-3 shrink-0 rounded" style={{ background: receptionColor(item.lot_id) }} />{item.lot} · {item.reception} · {item.quantity} OAC</p>
               ))}
               {editing ? (
                 <label className="block">OAC à ajouter sur ce plateau

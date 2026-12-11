@@ -6,6 +6,8 @@ export interface PlateauContent {
   lot_id: string
   quantity: number
   reception: string
+  lot: string
+  reception_date: string
 }
 
 export interface Chariot {

@@ -3,10 +3,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArchiveBoxIcon, ArrowLeftIcon, QrCodeIcon } from '@heroicons/react/24/outline'
 import {
-  chariotCapacity, describePlateaux, filterStock, loadStorage, storageDays,
+  chariotCapacity, filterStock, loadStorage, storageDays,
   type IncubationPlan, type StockChariot, type StockFilter, type StorageSnapshot,
 } from '@/lib/scanner-storage'
 import { useScannerSession } from '@/lib/scanner-session'
+import ChariotRack, { ReceptionComposition } from '@/components/ChariotRack'
 
 const format = (value: number) => value.toLocaleString('fr-FR')
 const dateLabel = (value: string) => value.split('-').reverse().join('/')
@@ -28,45 +29,6 @@ export function StorageTotals({ stock }: { stock: StorageSnapshot }) {
         <dd className="text-xl font-bold tabular-nums text-teal-900">{format(stock.quantity)}</dd>
       </div>
     </dl>
-  )
-}
-
-const trayColors = {
-  full: 'bg-emerald-700 text-white',
-  partial: 'bg-emerald-200 text-emerald-950',
-  mixed: 'bg-violet-600 text-white',
-  empty: 'bg-slate-200 text-slate-700',
-}
-const trayLabels = { full: 'Plein', partial: 'À compléter', mixed: 'Mixte', empty: 'Vide' }
-
-function TrayMap({ chariot, compact = false }: { chariot: StockChariot; compact?: boolean }) {
-  const { front, rear } = describePlateaux(chariot)
-  return (
-    <div className={compact ? 'mx-auto grid w-16 grid-cols-2 gap-1 rounded border border-slate-300 bg-slate-100 p-1' : 'grid grid-cols-2 gap-3'}>
-      {[{ side: 'Avant', trays: front }, { side: 'Arrière', trays: rear }].map(({ side, trays }) => (
-        <div key={side}>
-          {!compact && <h4 className="mb-1 text-sm font-semibold">{side}</h4>}
-          <ol className={compact ? 'grid gap-px' : 'grid gap-1'} aria-hidden={compact || undefined}>
-            {trays.map(tray => (
-              <li key={tray.position} className={compact ? `h-0.5 rounded-sm ${trayColors[tray.state]}`
-                : `rounded px-2 py-1 text-xs ${trayColors[tray.state]}`}>
-                {!compact && (
-                  <>
-                    <p className="flex justify-between gap-1 font-semibold">
-                      <span>{((tray.position - 1) % 16) + 1} · {trayLabels[tray.state]}</span>
-                      <span>{tray.quantity}</span>
-                    </p>
-                    {tray.contents.map(item => <p key={item.lot_id} className="break-words">
-                      {item.lot} · {item.reception} · {item.quantity} OAC
-                    </p>)}
-                  </>
-                )}
-              </li>
-            ))}
-          </ol>
-        </div>
-      ))}
-    </div>
   )
 }
 
@@ -211,7 +173,7 @@ export default function StorageRoom({ barcode, onScan }: { barcode?: string; onS
                     J+{storageDays(chariot.oldest_reception)}
                   </span>
                 </div>
-                <TrayMap chariot={chariot} compact />
+                <ChariotRack contents={chariot.contents} compact />
                 <p className="break-words text-center text-xs text-slate-600">{chariot.lots.join(' / ')}</p>
                 <p className="text-center text-sm font-bold">{format(chariot.quantity)} OAC</p>
                 <progress className="h-1.5 w-full accent-teal-700" value={chariot.quantity} max={chariotCapacity}
@@ -263,7 +225,8 @@ export default function StorageRoom({ barcode, onScan }: { barcode?: string; onS
             </form>
           ) : <button type="button" className={action} onClick={onScan}>Scanner pour mettre en incubation</button>}
           <h4 className="font-semibold">Composition des plateaux</h4>
-          <TrayMap chariot={selected} />
+          <ChariotRack contents={selected.contents} />
+          <ReceptionComposition contents={selected.contents} />
         </div>
       )}
     </section>
