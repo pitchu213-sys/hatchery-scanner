@@ -17,7 +17,7 @@ export function rackReceptions(contents: PlateauContent[]) {
     const previous = grouped.get(entry.lot_id)
     grouped.set(entry.lot_id, { ...entry, quantity: (previous?.quantity ?? 0) + entry.quantity })
   }
-  return [...grouped.values()].sort((a, b) =>
+  return Array.from(grouped.values()).sort((a, b) =>
     a.reception_date.localeCompare(b.reception_date) || a.lot_id.localeCompare(b.lot_id))
 }
 
