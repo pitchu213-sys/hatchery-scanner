@@ -1,29 +1,44 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
+import { lotIdPattern } from '@/lib/lot-qr'
+
+const hatcheryId = '11111111-1111-1111-1111-111111111111'
 
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url)
-    const code = searchParams.get('code')
+    const code = searchParams.get('code')?.trim()
 
     if (!code) {
       return NextResponse.json({ error: 'Code manquant' }, { status: 400 })
     }
 
-    const cleanCode = code.trim().replace(/^LOT-/, '')
+    const cleanCode = code.replace(/^LOT-/i, '')
+    const query = () => supabaseAdmin.from('lots')
+      .select('id, code_rotation, reception_date, accepted_qty, strain, batiment, closed_at')
+      .eq('hatchery_id', hatcheryId)
 
-    const { data, error } = await supabaseAdmin
-      .from('lots')
-      .select('*')
-      .or(`code_rotation.eq.${code.trim()},code_rotation.eq.${cleanCode},bon_reception_no.eq.${code.trim()},bon_reception_no.eq.${cleanCode}`)
-      .order('created_at', { ascending: false })
-      .limit(1)
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 })
+    if (lotIdPattern.test(cleanCode)) {
+      const { data, error } = await query().eq('id', cleanCode).maybeSingle()
+      if (error) throw error
+      return NextResponse.json({ lot: data })
     }
 
-    return NextResponse.json({ lot: data?.[0] || null })
+    // Previously printed labels use rotation codes or reception numbers.
+    const candidates = [code, cleanCode]
+    const [rotation, reception] = await Promise.all([
+      query().in('code_rotation', candidates).limit(2),
+      query().in('bon_reception_no', candidates).limit(2),
+    ])
+    if (rotation.error) throw rotation.error
+    if (reception.error) throw reception.error
+    const matches = new Map([...rotation.data, ...reception.data].map(lot => [lot.id, lot]))
+    if (matches.size > 1) {
+      return NextResponse.json({
+        error: 'Ce QR code correspond à plusieurs lots. Utilisez l’étiquette propre au lot.',
+      }, { status: 409 })
+    }
+    return NextResponse.json({ lot: matches.values().next().value ?? null })
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Erreur serveur' }, { status: 500 })
   }
@@ -60,7 +75,7 @@ export async function POST(req: Request) {
 
     // Build payload matching PostgreSQL schema for Hatchery App
     const payload = {
-      hatchery_id: '11111111-1111-1111-1111-111111111111',
+      hatchery_id: hatcheryId,
       bon_reception_no: bonNo,
       code_rotation: code_rotation,
       reception_date: reception_date || new Date().toISOString().split('T')[0],

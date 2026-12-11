@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { playScanBeep, playErrorTone } from '@/lib/sound'
 import QRCodeModal from '@/components/QRCodeModal'
+import { lotIdPattern } from '@/lib/lot-qr'
 import {
   CheckCircleIcon,
   QrCodeIcon,
@@ -181,12 +182,12 @@ export default function Step1Reception() {
       })
 
       const result = await res.json()
-      if (!res.ok || result.error) {
+      if (!res.ok || result.error || !lotIdPattern.test(result.lot?.id ?? '')) {
         throw new Error(result.error || 'Erreur lors de la création du lot')
       }
 
       playScanBeep(1200, 0.2)
-      const officialLotCode = `LOT-${selectedRotationCode}`
+      const officialLotCode = `LOT-${result.lot.id}`
       setCreatedLotCode(officialLotCode)
       setCreatedLotSubtext(
         `Lot ${selectedRotationCode} (${strain}) — ${quantity.toLocaleString('fr-FR')} OAC • ${bonReceptionNo}`
@@ -412,7 +413,7 @@ export default function Step1Reception() {
       <QRCodeModal
         isOpen={qrModalOpen}
         onClose={() => setQrModalOpen(false)}
-        title={`Lot ${createdLotCode}`}
+        title={`Lot ${selectedRotationCode}`}
         code={createdLotCode}
         badgeText="QR DU LOT ENREGISTRÉ"
         subtitle={createdLotSubtext}

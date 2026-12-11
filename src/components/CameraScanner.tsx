@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useId, useRef } from 'react'
 import { BoltIcon } from '@heroicons/react/24/outline'
 
 interface CameraScannerProps {
@@ -11,6 +11,7 @@ interface CameraScannerProps {
   title?: string
   placeholderCode?: string
   onManualOpen?: () => void
+  qrOnly?: boolean
 }
 
 export default function CameraScanner({
@@ -20,34 +21,43 @@ export default function CameraScanner({
   instruction,
   title,
   placeholderCode = 'CH-001',
-  onManualOpen
+  onManualOpen,
+  qrOnly = false,
 }: CameraScannerProps) {
   const effectiveOnScan = onScan || onScanSuccess || (() => {})
   const displayHint = instruction || hint
+  const cameraId = `camera-stream-${useId()}`
   const [torchOn, setTorchOn] = useState(false)
   const [torchSupported, setTorchSupported] = useState(false)
   const [showManualInput, setShowManualInput] = useState(false)
   const [manualCode, setManualCode] = useState(placeholderCode)
-  const html5QrCodeRef = useRef<any>(null)
+  const [cameraError, setCameraError] = useState(false)
+  const onDecode = useRef(effectiveOnScan)
   const trackRef = useRef<MediaStreamTrack | null>(null)
   const lastScannedRef = useRef<string | null>(null)
   const lastScannedTimeRef = useRef<number>(0)
 
   useEffect(() => {
+    onDecode.current = effectiveOnScan
+  }, [effectiveOnScan])
+
+  useEffect(() => {
     let isMounted = true
+    let scanner: import('html5-qrcode').Html5Qrcode | undefined
+
+    async function stopScanner() {
+      if (!scanner) return
+      if (scanner.isScanning) await scanner.stop()
+      scanner.clear()
+    }
 
     async function startScanner() {
       try {
         const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import('html5-qrcode')
         if (!isMounted) return
 
-        if (html5QrCodeRef.current) {
-          try { await html5QrCodeRef.current.stop() } catch {}
-          try { await html5QrCodeRef.current.clear() } catch {}
-        }
-
-        const scanner = new Html5Qrcode('camera-stream', {
-          formatsToSupport: [
+        scanner = new Html5Qrcode(cameraId, {
+          formatsToSupport: qrOnly ? [Html5QrcodeSupportedFormats.QR_CODE] : [
             Html5QrcodeSupportedFormats.QR_CODE,
             Html5QrcodeSupportedFormats.CODE_128,
             Html5QrcodeSupportedFormats.CODE_39,
@@ -58,7 +68,6 @@ export default function CameraScanner({
           ],
           verbose: false
         })
-        html5QrCodeRef.current = scanner
 
         const config = {
           fps: 12,
@@ -74,6 +83,7 @@ export default function CameraScanner({
           { facingMode: 'environment' },
           config,
           (decodedText: string) => {
+            if (!isMounted) return
             const now = Date.now()
             // Throttle duplicate scans of the exact same code within 1.5s
             if (lastScannedRef.current === decodedText && now - lastScannedTimeRef.current < 1500) {
@@ -81,13 +91,18 @@ export default function CameraScanner({
             }
             lastScannedRef.current = decodedText
             lastScannedTimeRef.current = now
-            effectiveOnScan(decodedText)
+            onDecode.current(decodedText)
           },
           () => {}
         )
 
+        if (!isMounted) {
+          await stopScanner()
+          return
+        }
+
         // Check if flashlight torch is supported
-        const video = document.querySelector('#camera-stream video') as HTMLVideoElement
+        const video = document.getElementById(cameraId)?.querySelector('video')
         if (video && video.srcObject) {
           const stream = video.srcObject as MediaStream
           const track = stream.getVideoTracks()[0]
@@ -99,6 +114,7 @@ export default function CameraScanner({
         }
       } catch (e) {
         console.warn('Error starting camera scanner:', e)
+        if (isMounted) setCameraError(true)
       }
     }
 
@@ -106,12 +122,10 @@ export default function CameraScanner({
 
     return () => {
       isMounted = false
-      if (html5QrCodeRef.current) {
-        try { html5QrCodeRef.current.stop() } catch {}
-        try { html5QrCodeRef.current.clear() } catch {}
-      }
+      trackRef.current = null
+      if (scanner?.isScanning) void stopScanner().catch(() => {})
     }
-  }, [onScan])
+  }, [cameraId, qrOnly])
 
   const toggleTorch = async () => {
     if (!trackRef.current) return
@@ -127,7 +141,12 @@ export default function CameraScanner({
   return (
     <div className="relative bg-black w-full aspect-square overflow-hidden border-b border-slate-800 flex items-center justify-center">
       {/* Video Stream Element */}
-      <div id="camera-stream" className="w-full h-full object-cover" />
+      <div id={cameraId} className="w-full h-full object-cover" />
+      {cameraError && (
+        <p role="alert" className="absolute z-20 mx-4 rounded-xl bg-slate-900 p-4 text-center text-sm text-white">
+          Caméra indisponible. Vérifiez l’autorisation d’accès, puis rouvrez le scanner.
+        </p>
+      )}
 
       {/* Viewfinder Target Rectangle Overlay */}
       <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
@@ -165,7 +184,7 @@ export default function CameraScanner({
           {displayHint}
         </span>
 
-        {onManualOpen ? (
+        {qrOnly ? <div className="w-9" /> : onManualOpen ? (
           <button
             onClick={onManualOpen}
             className="px-3 py-1.5 rounded-xl bg-indigo-600/90 text-white border border-indigo-400 text-xs font-bold backdrop-blur-md hover:bg-indigo-600 active:scale-95 transition-all"
@@ -182,7 +201,7 @@ export default function CameraScanner({
         )}
       </div>
 
-      {showManualInput && (
+      {!qrOnly && showManualInput && (
         <div className="absolute inset-0 bg-slate-950/90 backdrop-blur-md z-30 p-4 flex flex-col justify-center items-center pointer-events-auto">
           <div className="bg-slate-900 border border-slate-700 p-4 rounded-2xl w-full max-w-xs space-y-3 shadow-2xl">
             <h4 className="text-sm font-bold text-white text-center">Saisie Manuelle ID</h4>

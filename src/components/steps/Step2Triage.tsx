@@ -1,9 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { supabase } from '@/lib/supabase'
 import { playScanBeep, playErrorTone } from '@/lib/sound'
-import CameraScanner from '@/components/CameraScanner'
+import type { ScannerLot } from '@/lib/lot-qr'
 import QRCodeModal from '@/components/QRCodeModal'
 import {
   QrCodeIcon,
@@ -20,72 +19,24 @@ interface ChariotAllocation {
   quantity: number
 }
 
-export default function Step2Triage() {
-  const [scanning, setScanning] = useState(true)
-  const [loadingLot, setLoadingLot] = useState(false)
-  const [lotData, setLotData] = useState<any | null>(null)
-
-  // Triage Inputs
-  const [acceptedQty, setAcceptedQty] = useState(0)
+export default function Step2Triage({ lotData }: { lotData: ScannerLot }) {
+  const receivedQty = lotData.accepted_qty ?? 0
+  const [acceptedQty, setAcceptedQty] = useState(receivedQty)
   const [rejectedQty, setRejectedQty] = useState(0)
-
-  // Chariots distribution list
-  const [chariots, setChariots] = useState<ChariotAllocation[]>([])
+  const [chariots, setChariots] = useState<ChariotAllocation[]>(() => {
+    const capacity = 1500
+    return Array.from({ length: Math.max(1, Math.ceil(receivedQty / capacity)) }, (_, index) => {
+      const number = String(index + 1).padStart(3, '0')
+      return {
+        id: `CH-${lotData.code_rotation}-${number}`,
+        chariotNumber: number,
+        quantity: Math.min(capacity, Math.max(0, receivedQty - index * capacity)),
+      }
+    })
+  })
   const [savingTriage, setSavingTriage] = useState(false)
-
-  // QR Modal for Chariot
   const [qrModalOpen, setQrModalOpen] = useState(false)
   const [selectedChariotForQr, setSelectedChariotForQr] = useState<ChariotAllocation | null>(null)
-
-  // Handle Scan QR du Lot
-  const handleLotScanned = async (code: string) => {
-    const cleanCode = code.trim().replace('LOT-', '')
-    setLoadingLot(true)
-    setScanning(false)
-    playScanBeep()
-
-    try {
-      // Find lot via secure API route
-      const res = await fetch(`/api/lots?code=${encodeURIComponent(code.trim())}`)
-      const resData = await res.json()
-      const lot = resData?.lot
-
-      if (lot) {
-        setLotData(lot)
-        const qty = lot.accepted_qty || lot.received_qty || 3000
-        setAcceptedQty(qty)
-        setRejectedQty(0)
-
-        // Suggest default chariots distribution (e.g. 1500 per chariot)
-        const chariotCapacity = 1500
-        const chariotCount = Math.max(1, Math.ceil(qty / chariotCapacity))
-        const initChariots: ChariotAllocation[] = []
-        let remaining = qty
-
-        for (let i = 1; i <= chariotCount; i++) {
-          const alloc = Math.min(chariotCapacity, remaining)
-          const numStr = String(i).padStart(3, '0')
-          initChariots.push({
-            id: `CH-${lot.code_rotation}-${numStr}`,
-            chariotNumber: numStr,
-            quantity: alloc
-          })
-          remaining -= alloc
-        }
-        setChariots(initChariots)
-      } else {
-        playErrorTone()
-        alert(`Aucun lot trouvé avec le code : ${code}`)
-        setScanning(true)
-      }
-    } catch (e: any) {
-      playErrorTone()
-      alert('Erreur chargement lot: ' + e.message)
-      setScanning(true)
-    } finally {
-      setLoadingLot(false)
-    }
-  }
 
   // Add extra Chariot row
   const addChariotRow = () => {
@@ -159,38 +110,11 @@ export default function Step2Triage() {
           </div>
           <div>
             <h2 className="text-base font-black text-white">Triage OAC & Chariots</h2>
-            <p className="text-xs text-slate-400">Scannez le Lot et distribuez sur les Chariots</p>
+            <p className="text-xs text-slate-400">Répartissez les œufs triés sur les chariots</p>
           </div>
         </div>
 
-        {lotData && (
-          <button
-            onClick={() => {
-              setLotData(null)
-              setScanning(true)
-            }}
-            className="text-xs text-indigo-400 font-bold hover:underline"
-          >
-            Changer Lot
-          </button>
-        )}
       </div>
-
-      {/* Camera Viewfinder for Scanning QR du Lot */}
-      {scanning && (
-        <CameraScanner
-          onScan={handleLotScanned}
-          hint="Scannez le QR Code du Lot à trier"
-        />
-      )}
-
-      {/* Lot Information & Chariots Configuration */}
-      {loadingLot ? (
-        <div className="bg-slate-900 p-8 text-center rounded-2xl border border-slate-800">
-          <ArrowPathIcon className="w-8 h-8 text-indigo-400 animate-spin mx-auto mb-2" />
-          <p className="text-xs text-slate-300 font-bold">Chargement des données du Lot...</p>
-        </div>
-      ) : lotData ? (
         <div className="space-y-4">
           {/* Lot Summary Card */}
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
@@ -207,7 +131,7 @@ export default function Step2Triage() {
             <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-slate-800 text-xs">
               <div>
                 <span className="text-slate-500 text-[10px]">QUANTITÉ REÇUE</span>
-                <p className="font-bold text-white">{lotData.received_qty || lotData.accepted_qty} OAC</p>
+                <p className="font-bold text-white">{receivedQty} OAC</p>
               </div>
               <div>
                 <span className="text-slate-500 text-[10px]">SOUCHE / ORIGINE</span>
@@ -335,7 +259,6 @@ export default function Step2Triage() {
             </button>
           </div>
         </div>
-      ) : null}
 
       {/* QR Code Modal for Chariot */}
       {selectedChariotForQr && (

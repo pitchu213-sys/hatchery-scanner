@@ -1,130 +1,123 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { ArrowLeftIcon, ClipboardDocumentListIcon, QrCodeIcon } from '@heroicons/react/24/outline'
+import CameraScanner from '@/components/CameraScanner'
 import Step1Reception from '@/components/steps/Step1Reception'
 import Step2Triage from '@/components/steps/Step2Triage'
-import Step3Incubation from '@/components/steps/Step3Incubation'
-import Step4Mirage from '@/components/steps/Step4Mirage'
-import Step5Transfert from '@/components/steps/Step5Transfert'
-import Step6Eclosion from '@/components/steps/Step6Eclosion'
-import {
-  QrCodeIcon,
-  SparklesIcon,
-  ArrowPathIcon,
-  SignalIcon,
-} from '@heroicons/react/24/outline'
-
-const STEPS = [
-  { id: 1, name: 'Réception', shortName: '1. Réception', icon: '🥚', color: 'from-blue-600 to-indigo-700' },
-  { id: 2, name: 'Triage', shortName: '2. Triage', icon: '⚖️', color: 'from-emerald-600 to-green-700' },
-  { id: 3, name: 'Incubation', shortName: '3. Incubation', icon: '🏭', color: 'from-purple-600 to-indigo-700' },
-  { id: 4, name: 'Mirage', shortName: '4. Mirage', icon: '🔎', color: 'from-amber-600 to-yellow-600' },
-  { id: 5, name: 'Transfert', shortName: '5. Transfert', icon: '🚚', color: 'from-orange-600 to-amber-700' },
-  { id: 6, name: 'Éclosion', shortName: '6. Éclosion', icon: '🐣', color: 'from-teal-600 to-emerald-700' },
-]
+import type { ScannerLot } from '@/lib/lot-qr'
 
 export default function HomePage() {
-  const [currentStep, setCurrentStep] = useState(1)
+  const [view, setView] = useState<'home' | 'scan' | 'reception' | 'triage'>('home')
+  const [lot, setLot] = useState<ScannerLot | null>(null)
+  const [message, setMessage] = useState('')
+  const [lookingUp, setLookingUp] = useState(false)
+  const lookup = useRef<AbortController | null>(null)
+
+  function navigate(next: 'home' | 'scan' | 'reception') {
+    lookup.current?.abort()
+    lookup.current = null
+    setLookingUp(false)
+    setMessage('')
+    setLot(null)
+    setView(next)
+  }
+
+  async function handleScan(value: string) {
+    if (lookup.current) return
+
+    const code = value.trim()
+    if (/^CH-/i.test(code)) {
+      setMessage('QR de chariot détecté. Le suivi des chariots sera disponible à la prochaine étape.')
+      return
+    }
+    if (!/^LOT-.+/i.test(code)) {
+      setMessage('QR code inconnu. Scannez une étiquette Hatchery.')
+      return
+    }
+
+    const controller = new AbortController()
+    lookup.current = controller
+    setMessage('')
+    setLookingUp(true)
+    try {
+      const res = await fetch(`/api/lots?code=${encodeURIComponent(code)}`, {
+        cache: 'no-store',
+        signal: controller.signal,
+      })
+      const result = await res.json()
+      if (controller.signal.aborted) return
+      if (!res.ok) {
+        setMessage(result.error || 'Impossible de rechercher ce lot.')
+        return
+      }
+      if (!result.lot) {
+        setMessage('Aucun lot trouvé pour ce QR code.')
+        return
+      }
+      if (result.lot.closed_at) {
+        setMessage('Ce lot est clôturé.')
+        return
+      }
+      setLot(result.lot)
+      setView('triage')
+    } catch {
+      if (!controller.signal.aborted) {
+        setMessage('Impossible de joindre Hatchery. Réessayez.')
+      }
+    } finally {
+      if (lookup.current === controller) {
+        lookup.current = null
+        setLookingUp(false)
+      }
+    }
+  }
 
   return (
-    <main className="min-h-screen bg-slate-100 text-slate-900 pb-20">
-      {/* Top Mobile Bar */}
-      <header className="sticky top-0 z-50 bg-slate-900 text-white shadow-lg border-b border-slate-800">
-        <div className="max-w-md mx-auto px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-500 to-indigo-600 flex items-center justify-center shadow-md">
-              <QrCodeIcon className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <h1 className="text-base font-extrabold tracking-tight flex items-center gap-1.5">
-                HATCHERY SCANNER
-                <span className="text-[10px] bg-sky-500/30 text-sky-300 border border-sky-400/30 px-1.5 py-0.2 rounded font-mono">
-                  v2.0
-                </span>
-              </h1>
-              <p className="text-[10px] text-slate-400">Système Mobile Industriel</p>
-            </div>
-          </div>
-
-          {/* Cloud Status Indicator */}
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5 bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-[11px] font-semibold px-2.5 py-1 rounded-full">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Cloud DB</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Step Navigation Bar (Horizontal Scrollable Tabs) */}
-        <div className="max-w-md mx-auto px-2 pb-2 overflow-x-auto no-scrollbar">
-          <div className="flex items-center gap-1.5 min-w-max px-2">
-            {STEPS.map((step) => {
-              const isActive = currentStep === step.id
-              return (
-                <button
-                  key={step.id}
-                  onClick={() => setCurrentStep(step.id)}
-                  className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all ${
-                    isActive
-                      ? 'bg-white text-slate-900 shadow-md scale-[1.02]'
-                      : 'bg-slate-800/80 text-slate-300 hover:bg-slate-800'
-                  }`}
-                >
-                  <span className="text-sm">{step.icon}</span>
-                  <span>{step.name}</span>
-                </button>
-              )
-            })}
-          </div>
+    <main className="min-h-screen bg-slate-100 text-slate-900">
+      <header className="bg-slate-900 text-white">
+        <div className="mx-auto flex max-w-md items-center gap-3 px-4 py-4">
+          {view !== 'home' && (
+            <button type="button" onClick={() => navigate(view === 'triage' ? 'scan' : 'home')}
+              aria-label={view === 'triage' ? 'Revenir au scanner' : 'Revenir à l’accueil'}
+              className="rounded-lg p-2 hover:bg-slate-800">
+              <ArrowLeftIcon className="h-5 w-5" />
+            </button>
+          )}
+          <h1 className="text-lg font-bold">Hatchery Scanner</h1>
         </div>
       </header>
 
-      {/* Main Container */}
-      <div className="max-w-md mx-auto p-4 space-y-4">
-        {/* Step Content */}
-        {currentStep === 1 && <Step1Reception />}
-        {currentStep === 2 && <Step2Triage />}
-        {currentStep === 3 && <Step3Incubation />}
-        {currentStep === 4 && <Step4Mirage />}
-        {currentStep === 5 && <Step5Transfert />}
-        {currentStep === 6 && <Step6Eclosion />}
+      <div className="mx-auto max-w-md space-y-4 px-4 py-6">
+        {view === 'home' && (
+          <>
+            <button type="button" onClick={() => navigate('scan')}
+              className="flex w-full items-center gap-4 rounded-2xl bg-indigo-700 px-5 py-6 text-left text-lg font-bold text-white shadow-sm hover:bg-indigo-800">
+              <QrCodeIcon className="h-8 w-8 shrink-0" />
+              Scanner un QR code
+            </button>
+            <button type="button" onClick={() => navigate('reception')}
+              className="flex w-full items-center gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-6 text-left text-lg font-bold shadow-sm hover:bg-slate-50">
+              <ClipboardDocumentListIcon className="h-8 w-8 shrink-0 text-indigo-700" />
+              Entrée réception OAC
+            </button>
+          </>
+        )}
+
+        {view === 'scan' && (
+          <>
+            <h2 className="text-lg font-bold">Scanner un QR code</h2>
+            <div className="overflow-hidden rounded-2xl">
+              <CameraScanner onScan={handleScan} qrOnly hint="Cadrez le QR code" />
+            </div>
+            {lookingUp && <p role="status">Recherche du lot…</p>}
+            {message && <p role="status" className="rounded-xl bg-white p-4">{message}</p>}
+          </>
+        )}
+
+        {view === 'reception' && <Step1Reception />}
+        {view === 'triage' && lot && <Step2Triage lotData={lot} />}
       </div>
-
-      {/* Persistent Bottom Bar with Step Stepper */}
-      <nav className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 py-2">
-        <div className="max-w-md mx-auto px-4 flex items-center justify-between text-slate-600">
-          <button
-            onClick={() => setCurrentStep((prev) => Math.max(1, prev - 1))}
-            disabled={currentStep === 1}
-            className="text-xs font-bold px-3 py-1.5 rounded-lg border border-slate-200 disabled:opacity-30 disabled:pointer-events-none hover:bg-slate-50 flex items-center gap-1"
-          >
-            &larr; Précédent
-          </button>
-
-          <div className="flex items-center gap-1">
-            {STEPS.map((s) => (
-              <button
-                key={s.id}
-                onClick={() => setCurrentStep(s.id)}
-                className={`w-2.5 h-2.5 rounded-full transition-all ${
-                  currentStep === s.id
-                    ? 'w-6 bg-slate-900'
-                    : 'bg-slate-300 hover:bg-slate-400'
-                }`}
-                aria-label={`Aller à l'étape ${s.id}`}
-              />
-            ))}
-          </div>
-
-          <button
-            onClick={() => setCurrentStep((prev) => Math.min(6, prev + 1))}
-            disabled={currentStep === 6}
-            className="text-xs font-bold px-3 py-1.5 rounded-lg bg-slate-900 text-white disabled:opacity-30 disabled:pointer-events-none hover:bg-slate-800 flex items-center gap-1 shadow-sm"
-          >
-            Suivant &rarr;
-          </button>
-        </div>
-      </nav>
     </main>
   )
 }
