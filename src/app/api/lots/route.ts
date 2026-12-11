@@ -15,7 +15,7 @@ export async function GET(req: Request) {
 
     const cleanCode = code.replace(/^LOT-/i, '')
     const query = () => supabaseAdmin.from('lots')
-      .select('id, code_rotation, reception_date, accepted_qty, strain, batiment, closed_at')
+      .select('id, code_rotation, rotation_code, bon_reception_no, bon_integre_no, reception_date, oeufs_entiers, accepted_qty, responsable, strain, batiment, closed_at')
       .eq('hatchery_id', hatcheryId)
 
     if (lotIdPattern.test(cleanCode)) {

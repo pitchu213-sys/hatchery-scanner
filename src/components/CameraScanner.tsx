@@ -12,6 +12,7 @@ interface CameraScannerProps {
   placeholderCode?: string
   onManualOpen?: () => void
   qrOnly?: boolean
+  barcodeOnly?: boolean
 }
 
 export default function CameraScanner({
@@ -23,6 +24,7 @@ export default function CameraScanner({
   placeholderCode = 'CH-001',
   onManualOpen,
   qrOnly = false,
+  barcodeOnly = false,
 }: CameraScannerProps) {
   const effectiveOnScan = onScan || onScanSuccess || (() => {})
   const displayHint = instruction || hint
@@ -58,20 +60,26 @@ export default function CameraScanner({
 
         scanner = new Html5Qrcode(cameraId, {
           formatsToSupport: qrOnly ? [Html5QrcodeSupportedFormats.QR_CODE] : [
-            Html5QrcodeSupportedFormats.QR_CODE,
+            ...(!barcodeOnly ? [Html5QrcodeSupportedFormats.QR_CODE] : []),
+            Html5QrcodeSupportedFormats.CODABAR,
+            Html5QrcodeSupportedFormats.CODE_93,
             Html5QrcodeSupportedFormats.CODE_128,
             Html5QrcodeSupportedFormats.CODE_39,
             Html5QrcodeSupportedFormats.EAN_13,
             Html5QrcodeSupportedFormats.EAN_8,
             Html5QrcodeSupportedFormats.ITF,
-            Html5QrcodeSupportedFormats.UPC_A
+            Html5QrcodeSupportedFormats.UPC_A,
+            Html5QrcodeSupportedFormats.UPC_E,
           ],
           verbose: false
         })
 
         const config = {
           fps: 12,
-          qrbox: { width: 250, height: 250 },
+          qrbox: (width: number, height: number) => {
+            const size = Math.floor(Math.min(width * 0.85, height * 0.85, 250))
+            return { width: size, height: barcodeOnly ? Math.min(size, 100) : size }
+          },
           aspectRatio: 1.0,
           videoConstraints: {
             facingMode: 'environment',
@@ -125,7 +133,7 @@ export default function CameraScanner({
       trackRef.current = null
       if (scanner?.isScanning) void stopScanner().catch(() => {})
     }
-  }, [cameraId, qrOnly])
+  }, [barcodeOnly, cameraId, qrOnly])
 
   const toggleTorch = async () => {
     if (!trackRef.current) return
@@ -150,7 +158,7 @@ export default function CameraScanner({
 
       {/* Viewfinder Target Rectangle Overlay */}
       <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-        <div className="w-60 h-60 border-2 border-indigo-400/80 rounded-2xl relative shadow-[0_0_20px_rgba(99,102,241,0.3)]">
+        <div className={`w-4/5 max-w-60 ${barcodeOnly ? 'h-24' : 'aspect-square'} border-2 border-indigo-400/80 rounded-2xl relative shadow-[0_0_20px_rgba(99,102,241,0.3)]`}>
           {/* 4 Corner Markers */}
           <span className="absolute -top-1 -left-1 w-5 h-5 border-t-4 border-l-4 border-indigo-400 rounded-tl" />
           <span className="absolute -top-1 -right-1 w-5 h-5 border-t-4 border-r-4 border-indigo-400 rounded-tr" />
@@ -184,7 +192,7 @@ export default function CameraScanner({
           {displayHint}
         </span>
 
-        {qrOnly ? <div className="w-9" /> : onManualOpen ? (
+        {qrOnly || barcodeOnly ? <div className="w-9" /> : onManualOpen ? (
           <button
             onClick={onManualOpen}
             className="px-3 py-1.5 rounded-xl bg-indigo-600/90 text-white border border-indigo-400 text-xs font-bold backdrop-blur-md hover:bg-indigo-600 active:scale-95 transition-all"
@@ -201,7 +209,7 @@ export default function CameraScanner({
         )}
       </div>
 
-      {!qrOnly && showManualInput && (
+      {!qrOnly && !barcodeOnly && showManualInput && (
         <div className="absolute inset-0 bg-slate-950/90 backdrop-blur-md z-30 p-4 flex flex-col justify-center items-center pointer-events-auto">
           <div className="bg-slate-900 border border-slate-700 p-4 rounded-2xl w-full max-w-xs space-y-3 shadow-2xl">
             <h4 className="text-sm font-bold text-white text-center">Saisie Manuelle ID</h4>
