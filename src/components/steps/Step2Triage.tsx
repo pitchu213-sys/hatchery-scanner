@@ -1,353 +1,177 @@
 'use client'
 
-import { useState } from 'react'
-import { supabase } from '@/lib/supabase'
-import { playScanBeep, playErrorTone } from '@/lib/sound'
-import CameraScanner from '@/components/CameraScanner'
-import QRCodeModal from '@/components/QRCodeModal'
-import {
-  QrCodeIcon,
-  CheckCircleIcon,
-  PlusIcon,
-  TrashIcon,
-  ArrowPathIcon,
-  TruckIcon
-} from '@heroicons/react/24/outline'
+import { useEffect, useState, type FormEvent } from 'react'
+import ChariotAllocation from './ChariotAllocation'
+import type { TriageState } from '@/lib/chariot-allocation'
+import type { ScannerLot } from '@/lib/lot-qr'
+import { useScannerSession } from '@/lib/scanner-session'
 
-interface ChariotAllocation {
-  id: string
-  chariotNumber: string
-  quantity: number
+const today = () => {
+  const date = new Date()
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 }
 
-export default function Step2Triage() {
-  const [scanning, setScanning] = useState(true)
-  const [loadingLot, setLoadingLot] = useState(false)
-  const [lotData, setLotData] = useState<any | null>(null)
+export default function Step2Triage({ lotData }: { lotData: ScannerLot }) {
+  const { client, token, checking: checkingSession, error: connectionError, retry } = useScannerSession()
+  const [state, setState] = useState<TriageState | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [date, setDate] = useState(today)
+  const [casse, setCasse] = useState('0')
+  const [jete, setJete] = useState('0')
+  const received = lotData.oeufs_entiers ?? lotData.accepted_qty ?? 0
+  const net = received - Number(casse) - Number(jete)
+  const format = (qty: number) => qty.toLocaleString('fr-FR')
 
-  // Triage Inputs
-  const [acceptedQty, setAcceptedQty] = useState(0)
-  const [rejectedQty, setRejectedQty] = useState(0)
+  async function request<T>(body?: Record<string, unknown>): Promise<T> {
+    const res = await fetch(body ? '/api/triage' : `/api/triage?lotId=${lotData.id}`, {
+      method: body ? 'POST' : 'GET',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify({ ...body, lotId: lotData.id }) : undefined,
+      cache: 'no-store',
+    })
+    const result = await res.json()
+    if (!res.ok) {
+      if (res.status === 401) void client?.auth.signOut({ scope: 'local' })
+      throw new Error(result.error || 'Impossible de joindre Hatchery.')
+    }
+    return result
+  }
 
-  // Chariots distribution list
-  const [chariots, setChariots] = useState<ChariotAllocation[]>([])
-  const [savingTriage, setSavingTriage] = useState(false)
+  useEffect(() => {
+    if (!token) return
+    let active = true
+    setError('')
+    request<TriageState>().then(result => {
+      if (active) setState(result)
+    }).catch(err => {
+      if (active) setError(err.message)
+    })
+    return () => { active = false }
+  }, [token, lotData.id])
 
-  // QR Modal for Chariot
-  const [qrModalOpen, setQrModalOpen] = useState(false)
-  const [selectedChariotForQr, setSelectedChariotForQr] = useState<ChariotAllocation | null>(null)
-
-  // Handle Scan QR du Lot
-  const handleLotScanned = async (code: string) => {
-    const cleanCode = code.trim().replace('LOT-', '')
-    setLoadingLot(true)
-    setScanning(false)
-    playScanBeep()
-
+  async function signIn(event: FormEvent) {
+    event.preventDefault()
+    if (!client) return
+    setBusy(true)
+    setError('')
     try {
-      // Find lot via secure API route
-      const res = await fetch(`/api/lots?code=${encodeURIComponent(code.trim())}`)
-      const resData = await res.json()
-      const lot = resData?.lot
-
-      if (lot) {
-        setLotData(lot)
-        const qty = lot.accepted_qty || lot.received_qty || 3000
-        setAcceptedQty(qty)
-        setRejectedQty(0)
-
-        // Suggest default chariots distribution (e.g. 1500 per chariot)
-        const chariotCapacity = 1500
-        const chariotCount = Math.max(1, Math.ceil(qty / chariotCapacity))
-        const initChariots: ChariotAllocation[] = []
-        let remaining = qty
-
-        for (let i = 1; i <= chariotCount; i++) {
-          const alloc = Math.min(chariotCapacity, remaining)
-          const numStr = String(i).padStart(3, '0')
-          initChariots.push({
-            id: `CH-${lot.code_rotation}-${numStr}`,
-            chariotNumber: numStr,
-            quantity: alloc
-          })
-          remaining -= alloc
-        }
-        setChariots(initChariots)
-      } else {
-        playErrorTone()
-        alert(`Aucun lot trouvé avec le code : ${code}`)
-        setScanning(true)
-      }
-    } catch (e: any) {
-      playErrorTone()
-      alert('Erreur chargement lot: ' + e.message)
-      setScanning(true)
+      const { error } = await client.auth.signInWithPassword({ email, password })
+      if (error) throw new Error('Connexion impossible. Vérifiez vos identifiants Hatchery.')
+      setPassword('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Connexion impossible.')
     } finally {
-      setLoadingLot(false)
+      setBusy(false)
     }
   }
 
-  // Add extra Chariot row
-  const addChariotRow = () => {
-    const nextIdx = chariots.length + 1
-    const numStr = String(nextIdx).padStart(3, '0')
-    setChariots([
-      ...chariots,
-      {
-        id: `CH-${lotData?.code_rotation || 'LOT'}-${numStr}`,
-        chariotNumber: numStr,
-        quantity: 1500
-      }
-    ])
-  }
-
-  // Remove Chariot row
-  const removeChariotRow = (idx: number) => {
-    setChariots(chariots.filter((_, i) => i !== idx))
-  }
-
-  // Update Chariot value
-  const updateChariot = (idx: number, field: 'chariotNumber' | 'quantity', val: any) => {
-    const updated = [...chariots]
-    if (field === 'quantity') updated[idx].quantity = Number(val) || 0
-    if (field === 'chariotNumber') {
-      updated[idx].chariotNumber = val
-      updated[idx].id = `CH-${val}`
-    }
-    setChariots(updated)
-  }
-
-  // Save Triage & Chariots
-  const handleSaveTriage = async () => {
-    if (!lotData) return
-    setSavingTriage(true)
-
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const values = Object.fromEntries(new FormData(event.currentTarget))
+    setBusy(true)
+    setError('')
     try {
-      const res = await fetch('/api/triage', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          lotId: lotData.id,
-          acceptedQty,
-          rejectedQty,
-          chariots,
-        }),
-      })
-
-      const resData = await res.json()
-      if (!res.ok || resData.error) {
-        throw new Error(resData.error || 'Erreur lors du triage')
-      }
-
-      playScanBeep(1200, 0.2)
-      alert(`Triage validé ! ${chariots.length} chariot(s) créés avec succès. Vous pouvez maintenant afficher leurs QR Codes.`)
-    } catch (e: any) {
-      playErrorTone()
-      alert('Erreur enregistrement triage: ' + e.message)
+      setState(await request<TriageState>({
+        ...values, action: 'save', casse: Number(casse), jete: Number(jete),
+      }))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Enregistrement impossible.')
     } finally {
-      setSavingTriage(false)
+      setBusy(false)
     }
+  }
+
+  if (token && state?.triage) {
+    return <ChariotAllocation state={state} setState={setState} request={request} lot={lotData} />
   }
 
   return (
-    <div className="space-y-4 max-w-md mx-auto">
-      {/* Header Banner */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center font-black">
-            2
-          </div>
-          <div>
-            <h2 className="text-base font-black text-white">Triage OAC & Chariots</h2>
-            <p className="text-xs text-slate-400">Scannez le Lot et distribuez sur les Chariots</p>
-          </div>
+    <section className="space-y-5 rounded-2xl bg-white p-5 shadow-sm">
+      <h2 className="text-xl font-bold">Triage OAC</h2>
+      {checkingSession && <p role="status">Vérification de la session…</p>}
+      {!checkingSession && connectionError && (
+        <div className="space-y-2">
+          <p role="alert">{connectionError}</p>
+          <button type="button" className="font-semibold text-indigo-700"
+            onClick={retry}>Réessayer</button>
         </div>
-
-        {lotData && (
-          <button
-            onClick={() => {
-              setLotData(null)
-              setScanning(true)
-            }}
-            className="text-xs text-indigo-400 font-bold hover:underline"
-          >
-            Changer Lot
+      )}
+      {!checkingSession && client && !token && (
+        <form className="space-y-3" onSubmit={signIn}>
+          <p>Connectez-vous avec votre compte Hatchery App.</p>
+          <label className="block">Email
+            <input className="mt-1 w-full rounded-lg border p-2" required type="email"
+              autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} />
+          </label>
+          <label className="block">Mot de passe
+            <input className="mt-1 w-full rounded-lg border p-2" required type="password"
+              autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
+          </label>
+          <button className="w-full rounded-lg bg-indigo-700 p-3 font-semibold text-white" disabled={busy}>
+            Se connecter
           </button>
-        )}
-      </div>
-
-      {/* Camera Viewfinder for Scanning QR du Lot */}
-      {scanning && (
-        <CameraScanner
-          onScan={handleLotScanned}
-          hint="Scannez le QR Code du Lot à trier"
-        />
+        </form>
       )}
-
-      {/* Lot Information & Chariots Configuration */}
-      {loadingLot ? (
-        <div className="bg-slate-900 p-8 text-center rounded-2xl border border-slate-800">
-          <ArrowPathIcon className="w-8 h-8 text-indigo-400 animate-spin mx-auto mb-2" />
-          <p className="text-xs text-slate-300 font-bold">Chargement des données du Lot...</p>
-        </div>
-      ) : lotData ? (
-        <div className="space-y-4">
-          {/* Lot Summary Card */}
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
-            <span className="text-[10px] font-extrabold text-indigo-400 uppercase tracking-widest block">
-              LOT SÉLECTIONNÉ
-            </span>
-            <div className="flex items-baseline justify-between mt-1">
-              <h3 className="text-xl font-black text-white">{lotData.code_rotation}</h3>
-              <span className="text-xs font-bold text-slate-400">
-                Reçu le {lotData.reception_date}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-slate-800 text-xs">
-              <div>
-                <span className="text-slate-500 text-[10px]">QUANTITÉ REÇUE</span>
-                <p className="font-bold text-white">{lotData.received_qty || lotData.accepted_qty} OAC</p>
-              </div>
-              <div>
-                <span className="text-slate-500 text-[10px]">SOUCHE / ORIGINE</span>
-                <p className="font-bold text-white">{lotData.strain} &bull; {lotData.batiment}</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Triage Results Inputs */}
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
-            <h4 className="text-xs font-black text-slate-200 uppercase tracking-wider">Résultats du Triage</h4>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-[11px] font-bold text-emerald-400 block mb-1">Accepté (OAC)</label>
-                <input
-                  type="number"
-                  value={acceptedQty}
-                  onChange={e => setAcceptedQty(Number(e.target.value))}
-                  className="w-full bg-slate-950 border border-emerald-500/40 text-emerald-300 rounded-xl px-3 py-2 text-sm font-bold focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-red-400 block mb-1">Rejet / Écart</label>
-                <input
-                  type="number"
-                  value={rejectedQty}
-                  onChange={e => setRejectedQty(Number(e.target.value))}
-                  className="w-full bg-slate-950 border border-red-500/40 text-red-300 rounded-xl px-3 py-2 text-sm font-bold focus:ring-2 focus:ring-red-500"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Chariots Allocation Section */}
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <h4 className="text-xs font-black text-white uppercase tracking-wider">
-                  Distribution sur Chariots
-                </h4>
-                <p className="text-[11px] text-slate-400">Chaque chariot recevra son propre QR Code</p>
-              </div>
-              <button
-                type="button"
-                onClick={addChariotRow}
-                className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-indigo-400 text-xs font-bold rounded-lg border border-slate-700 flex items-center gap-1"
-              >
-                <PlusIcon className="w-3.5 h-3.5" />
-                Chariot
-              </button>
-            </div>
-
-            <div className="space-y-2">
-              {chariots.map((ch, idx) => (
-                <div
-                  key={idx}
-                  className="bg-slate-950 border border-slate-800 p-3 rounded-xl flex items-center justify-between gap-2"
-                >
-                  <div className="flex items-center gap-2 flex-1">
-                    <span className="text-base">🛒</span>
-                    <div>
-                      <span className="text-[9px] text-slate-500 font-bold block">N° CHARIOT</span>
-                      <input
-                        type="text"
-                        value={ch.chariotNumber}
-                        onChange={e => updateChariot(idx, 'chariotNumber', e.target.value)}
-                        className="w-20 bg-slate-900 border border-slate-700 text-white font-mono font-bold text-xs rounded px-2 py-1"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <span className="text-[9px] text-slate-500 font-bold block">QUANTITÉ (OAC)</span>
-                    <input
-                      type="number"
-                      value={ch.quantity}
-                      onChange={e => updateChariot(idx, 'quantity', e.target.value)}
-                      className="w-24 bg-slate-900 border border-slate-700 text-white font-bold text-xs rounded px-2 py-1 text-right"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedChariotForQr(ch)
-                        setQrModalOpen(true)
-                      }}
-                      className="p-1.5 bg-indigo-600/20 text-indigo-400 rounded-lg border border-indigo-500/30 hover:bg-indigo-600/40"
-                      title="Afficher QR Chariot"
-                    >
-                      <QrCodeIcon className="w-4 h-4" />
-                    </button>
-
-                    {chariots.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => removeChariotRow(idx)}
-                        className="p-1.5 text-slate-500 hover:text-red-400"
-                      >
-                        <TrashIcon className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Save Triage Button */}
-            <button
-              onClick={handleSaveTriage}
-              disabled={savingTriage}
-              className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider rounded-xl shadow-lg flex items-center justify-center gap-2 active:scale-[0.98] transition-all mt-4"
-            >
-              {savingTriage ? (
-                <ArrowPathIcon className="w-5 h-5 animate-spin" />
-              ) : (
-                <>
-                  <CheckCircleIcon className="w-5 h-5" />
-                  Valider Triage & Enregistrer les Chariots
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {/* QR Code Modal for Chariot */}
-      {selectedChariotForQr && (
-        <QRCodeModal
-          isOpen={qrModalOpen}
-          onClose={() => setQrModalOpen(false)}
-          title={`Chariot N° ${selectedChariotForQr.chariotNumber}`}
-          code={selectedChariotForQr.id}
-          badgeText="QR DU CHARIOT"
-          subtitle={`Lot: ${lotData?.code_rotation} &bull; ${selectedChariotForQr.quantity} OAC`}
-        />
+      {token && !state && !error && <p role="status">Recherche du triage…</p>}
+      {token && !state && error && (
+        <button type="button" className="font-semibold text-indigo-700" onClick={async () => {
+          setError('')
+          try { setState(await request<TriageState>()) }
+          catch (err) { setError(err instanceof Error ? err.message : 'Chargement impossible.') }
+        }}>Réessayer</button>
       )}
-    </div>
+      {token && state && (
+        <>
+          <div className="rounded-xl bg-slate-100 p-4">
+            <h3 className="mb-3 font-semibold">Réception identifiée</h3>
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
+              <dt>Lot</dt><dd className="font-semibold">{lotData.code_rotation || lotData.rotation_code || '—'}</dd>
+              <dt>Bon de réception</dt><dd className="font-semibold">{lotData.bon_reception_no}</dd>
+              <dt>Bon d'intégré</dt><dd className="font-semibold">{lotData.bon_integre_no || '—'}</dd>
+              <dt>Date de réception</dt><dd className="font-semibold">{lotData.reception_date.split('-').reverse().join('/')}</dd>
+              <dt>Quantité réceptionnée</dt><dd className="font-semibold">{format(received)} OAC</dd>
+            </dl>
+          </div>
+          <form onSubmit={save} className="space-y-3">
+            <h3 className="font-semibold">Informations de triage</h3>
+            <fieldset disabled={busy} className="grid grid-cols-2 gap-3 text-sm">
+              <label>N° Bon de triage
+                <input className="mt-1 w-full rounded-lg border p-2" name="bon_triage" required maxLength={120} />
+              </label>
+              <label>Date de triage
+                <input className="mt-1 w-full rounded-lg border p-2" name="triage_date" required
+                  type="date" min={lotData.reception_date} value={date} onChange={event => setDate(event.target.value)} />
+              </label>
+              <label>N° Bon de mouvement
+                <input className="mt-1 w-full rounded-lg border p-2" name="bon_mouvement" maxLength={120} />
+              </label>
+              <label>Responsable
+                <input className="mt-1 w-full rounded-lg border p-2" name="responsable"
+                  defaultValue={lotData.responsable ?? ''} required maxLength={120} />
+              </label>
+              <label>Œufs cassés
+                <input className="mt-1 w-full rounded-lg border p-2" type="number" min="0" max={received}
+                  value={casse} onChange={event => setCasse(event.target.value)} />
+              </label>
+              <label>Œufs jetés
+                <input className="mt-1 w-full rounded-lg border p-2" type="number" min="0" max={received}
+                  value={jete} onChange={event => setJete(event.target.value)} />
+              </label>
+            </fieldset>
+            <div className="rounded-xl bg-indigo-50 p-4">
+              <p className="text-sm">Quantité nette après triage</p>
+              <output className="text-2xl font-bold tabular-nums">{net >= 0 ? `${format(net)} OAC` : '—'}</output>
+              {net < 0 && <p role="alert">Les pertes dépassent la quantité réceptionnée.</p>}
+            </div>
+            <button className="w-full rounded-lg bg-indigo-700 p-3 font-semibold text-white disabled:opacity-50"
+              disabled={busy || net < 0}>{busy ? 'Enregistrement…' : 'Enregistrer le triage'}</button>
+          </form>
+        </>
+      )}
+      {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">{error}</p>}
+    </section>
   )
 }
