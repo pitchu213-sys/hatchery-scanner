@@ -19,8 +19,8 @@ interface Props {
   onSelect?: (position: number) => void
 }
 
-export function ReceptionComposition({ contents, proposedId, proposedQuantity = 0 }: {
-  contents: PlateauContent[]; proposedId?: string; proposedQuantity?: number
+export function ReceptionComposition({ contents, proposedId, proposedQuantity = 0, asOf }: {
+  contents: PlateauContent[]; proposedId?: string; proposedQuantity?: number; asOf?: Date
 }) {
   const receptions = rackReceptions(contents)
   return (
@@ -39,7 +39,7 @@ export function ReceptionComposition({ contents, proposedId, proposedQuantity = 
           <p className="mt-1 break-all text-xs text-slate-600">Bon de réception : {entry.reception}</p>
           <dl className="mt-2 grid grid-cols-2 gap-2 border-t border-slate-200 pt-2">
             <div><dt className="text-xs text-slate-600">Date de réception</dt><dd className="font-semibold">{dateLabel(entry.reception_date)}</dd></div>
-            <div><dt className="text-xs text-slate-600">Durée de stockage</dt><dd className="font-semibold">{entry.reception_date ? storageDays(entry.reception_date) + ' j' : '—'}</dd></div>
+            <div><dt className="text-xs text-slate-600">{asOf ? 'Stockage avant incubation' : 'Durée de stockage'}</dt><dd className="font-semibold">{entry.reception_date ? storageDays(entry.reception_date, asOf) + ' j' : '—'}</dd></div>
           </dl>
           {entry.lot_id === proposedId && proposedQuantity > 0 && <p className="mt-2 text-xs font-semibold text-indigo-800">+ {format(proposedQuantity)} OAC à affecter (non enregistrés)</p>}
         </div>

@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ArchiveBoxIcon, ArrowLeftIcon, QrCodeIcon } from '@heroicons/react/24/outline'
 import {
   filterStock, loadStorage, storageDays,
-  type IncubationPlan, type StockChariot, type StockFilter, type StorageSnapshot,
+  type StockChariot, type StockFilter, type StorageSnapshot,
 } from '@/lib/scanner-storage'
 import { useScannerSession } from '@/lib/scanner-session'
 import ChariotRack, { ReceptionComposition } from '@/components/ChariotRack'
@@ -33,16 +33,14 @@ export function StorageTotals({ stock }: { stock: StorageSnapshot }) {
   )
 }
 
-export default function StorageRoom({ barcode, onScan }: { barcode?: string; onScan: () => void }) {
+export default function StorageRoom({ barcode, onScan, onScanIncubator }: { barcode?: string; onScan: () => void; onScanIncubator: () => void }) {
   const { client, token, checking, error: connectionError, retry } = useScannerSession()
   const [stock, setStock] = useState<StorageSnapshot | null>(null)
   const [filter, setFilter] = useState<StockFilter>('all')
   const [selected, setSelected] = useState<StockChariot | null>(null)
-  const [planId, setPlanId] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
-  const [confirmed, setConfirmed] = useState(false)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
 
@@ -55,7 +53,6 @@ export default function StorageRoom({ barcode, onScan }: { barcode?: string; onS
       setStock(data)
       if (barcode) {
         setSelected(data.chariots[0] ?? null)
-        setPlanId(data.plans?.length === 1 ? data.plans[0].id : '')
       }
     }).catch(err => {
       if (!controller.signal.aborted) setError(err.message)
@@ -74,27 +71,6 @@ export default function StorageRoom({ barcode, onScan }: { barcode?: string; onS
       setPassword('')
     } catch {
       setError('Connexion impossible. Vérifiez vos identifiants Hatchery.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function confirmIncubation(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!selected || !token || !barcode || !planId) return
-    setBusy(true)
-    setError('')
-    try {
-      const response = await fetch('/api/storage', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ barcode, loadId: selected.load_id, docId: planId }),
-      })
-      const result = await response.json()
-      if (!response.ok) throw new Error(result.error || 'Confirmation impossible.')
-      setConfirmed(true)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Confirmation impossible.')
     } finally {
       setBusy(false)
     }
@@ -128,14 +104,7 @@ export default function StorageRoom({ barcode, onScan }: { barcode?: string; onS
     </section>
   )
 
-  if (confirmed) return (
-    <div role="status" className="rounded-2xl bg-teal-50 p-5 font-semibold text-teal-900">
-      Mise en incubation confirmée. Le chariot {selected?.number} est sorti du stockage.
-    </div>
-  )
-
   const chariots = stock ? filterStock(stock.chariots, filter) : []
-  const plans = stock?.plans ?? []
 
   return (
     <section className="space-y-4">
@@ -202,29 +171,7 @@ export default function StorageRoom({ barcode, onScan }: { barcode?: string; onS
             <p className="text-sm text-slate-600">{selected.lots.join(' / ')} · {dateLabel(selected.oldest_reception)} · J+{storageDays(selected.oldest_reception)}</p>
           </div>
           <p className="text-sm"><strong>{format(selected.quantity)} OAC</strong> · {Math.round(selected.quantity / chariotDimensions(selected).total * 100)} % · {format(chariotDimensions(selected).total - selected.quantity)} places libres</p>
-          {barcode ? (
-            <form onSubmit={confirmIncubation} className="space-y-2 rounded-xl bg-teal-50 p-3">
-              <h4 className="font-semibold">Mise en incubation</h4>
-              {plans.length > 0 ? (
-                <>
-                  <label className="block text-sm">Bon d’incubation
-                    <select value={planId} onChange={event => setPlanId(event.target.value)} required disabled={busy}
-                      className="mt-1 w-full rounded-lg border bg-white p-2">
-                      <option value="">Choisir le bon préparé</option>
-                      {plans.map((plan: IncubationPlan) => <option key={plan.id} value={plan.id}>
-                        {plan.doc_number || 'Bon'} · {dateLabel(plan.date_incubation)}{plan.machine ? ` · ${plan.machine}` : ''}
-                      </option>)}
-                    </select>
-                  </label>
-                  <button className={action} disabled={busy || !planId}>Confirmer la mise en incubation</button>
-                </>
-              ) : <p className="text-sm">Aucun bon préparé dans Hatchery App ne correspond au numéro et au contenu de ce chariot.</p>}
-              {(!plans.length || error) && (
-                <button type="button" disabled={busy} className="text-sm font-semibold text-teal-800"
-                  onClick={() => setReload(count => count + 1)}>Actualiser les bons</button>
-              )}
-            </form>
-          ) : <button type="button" className={action} onClick={onScan}>Scanner pour mettre en incubation</button>}
+          <button type="button" className={action} onClick={onScanIncubator}>Scanner l’incubateur pour charger</button>
           <h4 className="font-semibold">Composition des plateaux</h4>
           <ChariotRack contents={selected.contents} dimensions={selected} />
           <ReceptionComposition contents={selected.contents} />

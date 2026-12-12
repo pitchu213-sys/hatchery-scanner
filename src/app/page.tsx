@@ -6,12 +6,13 @@ import CameraScanner from '@/components/CameraScanner'
 import Step1Reception from '@/components/steps/Step1Reception'
 import Step2Triage from '@/components/steps/Step2Triage'
 import StorageRoom, { StorageTotals } from '@/components/StorageRoom'
+import IncubatorRoom from '@/components/IncubatorRoom'
 import type { ScannerLot } from '@/lib/lot-qr'
 import { useScannerSession } from '@/lib/scanner-session'
 import { loadStorage, type StorageSnapshot } from '@/lib/scanner-storage'
 
 export default function HomePage() {
-  const [view, setView] = useState<'home' | 'scan' | 'reception' | 'triage' | 'storage'>('home')
+  const [view, setView] = useState<'home' | 'scan' | 'reception' | 'triage' | 'storage' | 'equipment'>('home')
   const [lot, setLot] = useState<ScannerLot | null>(null)
   const [storage, setStorage] = useState<StorageSnapshot | null>(null)
   const [barcode, setBarcode] = useState<string>()
@@ -42,7 +43,7 @@ export default function HomePage() {
   }
 
   function back() {
-    if (view === 'triage' || (view === 'storage' && barcode)) navigate('scan')
+    if (view === 'triage' || view === 'equipment' || (view === 'storage' && barcode)) navigate('scan')
     else if (view === 'scan' && fromStock) navigate('storage')
     else navigate('home')
   }
@@ -55,7 +56,7 @@ export default function HomePage() {
     const isLotCode = /^LOT-.+/i.test(code)
     if (fromStock || isQr === false || (isQr === undefined && !isLotCode)) {
       setBarcode(code)
-      setView('storage')
+      setView(fromStock ? 'storage' : 'equipment')
       return
     }
     if (!isLotCode) {
@@ -117,7 +118,7 @@ export default function HomePage() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-md space-y-4 px-4 py-6">
+      <div className={`mx-auto ${view === 'equipment' ? 'max-w-3xl' : 'max-w-md'} space-y-4 px-4 py-6`}>
         {view === 'home' && (
           <>
             <button type="button" onClick={() => { setFromStock(false); navigate('scan') }}
@@ -157,8 +158,11 @@ export default function HomePage() {
 
         {view === 'reception' && <Step1Reception />}
         {view === 'triage' && lot && <Step2Triage lotData={lot} />}
+        {view === 'equipment' && barcode && <IncubatorRoom barcode={barcode} onChariot={() => setView('storage')}
+          onUnknownChariot={() => { setMessage('Pour associer un chariot, scannez le QR de réception puis ouvrez l’affectation.'); setView('scan') }} />}
         {view === 'storage' && <StorageRoom key={barcode ?? 'list'} barcode={barcode}
-          onScan={() => { setFromStock(true); navigate('scan') }} />}
+          onScan={() => { setFromStock(true); navigate('scan') }}
+          onScanIncubator={() => { setFromStock(false); navigate('scan') }} />}
       </div>
     </main>
   )

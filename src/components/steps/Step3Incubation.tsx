@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { supabase, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } from '@/lib/supabase'
+import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from '@/lib/supabase'
 import { playScanBeep, playErrorTone } from '@/lib/sound'
 import CameraScanner from '@/components/CameraScanner'
 import { CheckCircleIcon, ArrowPathIcon } from '@heroicons/react/24/outline'
@@ -105,8 +105,8 @@ export default function Step3Incubation() {
       const resDoc = await fetch(`${SUPABASE_URL}/rest/v1/incubation_docs`, {
         method: 'POST',
         headers: {
-          apikey: SUPABASE_SERVICE_ROLE_KEY,
-          Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
           'Content-Type': 'application/json',
           Prefer: 'return=representation'
         },
@@ -131,8 +131,8 @@ export default function Step3Incubation() {
         await fetch(`${SUPABASE_URL}/rest/v1/incubation_lignes`, {
           method: 'POST',
           headers: {
-            apikey: SUPABASE_SERVICE_ROLE_KEY,
-            Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
             'Content-Type': 'application/json'
           },
           body: JSON.stringify({

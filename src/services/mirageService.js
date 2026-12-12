@@ -1,4 +1,4 @@
-import { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } from '../config/supabase'
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../config/supabase'
 
 export const saveChariotMirageFromMobile = async (docId, nChariot, plateauxData) => {
   try {
@@ -15,8 +15,8 @@ export const saveChariotMirageFromMobile = async (docId, nChariot, plateauxData)
     const res = await fetch(`${SUPABASE_URL}/rest/v1/mirage_lignes?on_conflict=mirage_doc_id,n_chariot,plateau`, {
       method: 'POST',
       headers: {
-        apikey: SUPABASE_SERVICE_ROLE_KEY,
-        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
         'Content-Type': 'application/json',
         Prefer: 'resolution=merge-duplicates,return=representation'
       },

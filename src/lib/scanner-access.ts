@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { supabaseAdmin as db } from '@/lib/supabase'
+import { supabaseAdmin as db } from '@/lib/supabase-admin'
 
 export const scannerHatcheryId = '11111111-1111-1111-1111-111111111111'
 export const scannerError = (error: string, status: number) => NextResponse.json({ error }, { status })

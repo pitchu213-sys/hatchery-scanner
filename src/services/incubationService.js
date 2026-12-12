@@ -1,4 +1,4 @@
-import { supabase, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } from '../config/supabase'
+import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from '../config/supabase'
 
 export const getActiveIncubations = async () => {
   try {
@@ -45,8 +45,8 @@ export const bindChariotToIncubation = async (docId, nChariot, oac = 4800, triag
     const res = await fetch(`${SUPABASE_URL}/rest/v1/incubation_lignes`, {
       method: 'POST',
       headers: {
-        apikey: SUPABASE_SERVICE_ROLE_KEY,
-        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
         'Content-Type': 'application/json',
         Prefer: 'return=representation'
       },

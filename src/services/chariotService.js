@@ -1,4 +1,4 @@
-import { supabase, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } from '../config/supabase'
+import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from '../config/supabase'
 
 export const getChariotDetails = async (rawCode) => {
   if (!rawCode) return null

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { supabase, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } from '@/lib/supabase'
+import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from '@/lib/supabase'
 import { playScanBeep, playErrorTone } from '@/lib/sound'
 import CameraScanner from '@/components/CameraScanner'
 import { CheckCircleIcon, ArrowPathIcon, SparklesIcon } from '@heroicons/react/24/outline'

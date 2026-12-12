@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { supabase, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } from '@/lib/supabase'
+import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from '@/lib/supabase'
 import { playScanBeep, playErrorTone } from '@/lib/sound'
 import CameraScanner from '@/components/CameraScanner'
 import { CheckCircleIcon, ArrowPathIcon, PlusIcon, MinusIcon } from '@heroicons/react/24/outline'
@@ -128,8 +128,8 @@ export default function Step4Mirage() {
         await fetch(`${SUPABASE_URL}/rest/v1/mirage_lignes?on_conflict=mirage_doc_id,n_chariot,plateau`, {
           method: 'POST',
           headers: {
-            apikey: SUPABASE_SERVICE_ROLE_KEY,
-            Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
             'Content-Type': 'application/json',
             Prefer: 'resolution=merge-duplicates,return=representation'
           },

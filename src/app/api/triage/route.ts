@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { lotIdPattern } from '@/lib/lot-qr'
-import { supabaseAdmin as db } from '@/lib/supabase'
+import { supabaseAdmin as db } from '@/lib/supabase-admin'
 import { maxPlateauCapacity, maxPlateauCount, plateauCapacity, plateauCount } from '@/lib/chariot-allocation'
 import { getScannerActor, scannerError as errorResponse } from '@/lib/scanner-access'
 

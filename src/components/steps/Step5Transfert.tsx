@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { supabase, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } from '@/lib/supabase'
+import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from '@/lib/supabase'
 import { playScanBeep, playErrorTone } from '@/lib/sound'
 import CameraScanner from '@/components/CameraScanner'
 import { CheckCircleIcon, ArrowPathIcon, ArrowRightIcon } from '@heroicons/react/24/outline'
@@ -166,12 +166,12 @@ export default function Step5Transfert() {
           ])
       } catch (err) {
         // If table transferts doesn't exist yet, fallback to direct REST service
-        if (SUPABASE_SERVICE_ROLE_KEY) {
+        if (SUPABASE_ANON_KEY) {
           await fetch(`${SUPABASE_URL}/rest/v1/transferts`, {
             method: 'POST',
             headers: {
-              'apikey': SUPABASE_SERVICE_ROLE_KEY,
-              'Authorization': `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+              'apikey': SUPABASE_ANON_KEY,
+              'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
               'Content-Type': 'application/json',
               'Prefer': 'return=minimal'
             },

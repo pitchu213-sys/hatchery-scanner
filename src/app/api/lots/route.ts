@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { supabaseAdmin } from '@/lib/supabase-admin'
 import { lotIdPattern } from '@/lib/lot-qr'
 import { scannerHatcheryId as hatcheryId } from '@/lib/scanner-access'
 
