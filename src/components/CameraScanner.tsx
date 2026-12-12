@@ -70,6 +70,8 @@ export default function CameraScanner({
             Html5QrcodeSupportedFormats.EAN_13,
             Html5QrcodeSupportedFormats.EAN_8,
             Html5QrcodeSupportedFormats.ITF,
+            Html5QrcodeSupportedFormats.RSS_14,
+            Html5QrcodeSupportedFormats.RSS_EXPANDED,
             Html5QrcodeSupportedFormats.UPC_A,
             Html5QrcodeSupportedFormats.UPC_E,
           ],
@@ -78,15 +80,14 @@ export default function CameraScanner({
 
         const config = {
           fps: 12,
-          qrbox: (width: number, height: number) => {
-            const size = Math.floor(Math.min(width * 0.85, height * 0.85, 250))
-            return { width: size, height: barcodeOnly ? Math.min(size, 100) : size }
-          },
+          // Keep both quiet zones of wide barcodes inside the decoded frame.
+          ...(qrOnly && {
+            qrbox: (width: number, height: number) => {
+              const size = Math.floor(Math.min(width * 0.85, height * 0.85, 250))
+              return { width: size, height: size }
+            },
+          }),
           aspectRatio: 1.0,
-          videoConstraints: {
-            facingMode: 'environment',
-            focusMode: 'continuous',
-          }
         }
 
         await scanner.start(
@@ -102,7 +103,9 @@ export default function CameraScanner({
             lastScannedRef.current = decodedText
             lastScannedTimeRef.current = now
             const format = result.result.format?.format
-            onDecode.current(decodedText, format === undefined ? undefined : format === Html5QrcodeSupportedFormats.QR_CODE)
+            const isQr = qrOnly ? true : barcodeOnly ? false
+              : format === undefined ? undefined : format === Html5QrcodeSupportedFormats.QR_CODE
+            onDecode.current(decodedText, isQr)
           },
           () => {}
         )
@@ -161,7 +164,7 @@ export default function CameraScanner({
 
       {/* Viewfinder Target Rectangle Overlay */}
       <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-        <div className={`w-4/5 max-w-60 ${barcodeOnly ? 'h-24' : 'aspect-square'} border-2 border-indigo-400/80 rounded-2xl relative shadow-[0_0_20px_rgba(99,102,241,0.3)]`}>
+        <div className={`${qrOnly ? 'w-4/5 max-w-60 aspect-square' : barcodeOnly ? 'w-11/12 h-24' : 'w-11/12 aspect-[4/3]'} border-2 border-indigo-400/80 rounded-2xl relative shadow-[0_0_20px_rgba(99,102,241,0.3)]`}>
           {/* 4 Corner Markers */}
           <span className="absolute -top-1 -left-1 w-5 h-5 border-t-4 border-l-4 border-indigo-400 rounded-tl" />
           <span className="absolute -top-1 -right-1 w-5 h-5 border-t-4 border-r-4 border-indigo-400 rounded-tr" />
