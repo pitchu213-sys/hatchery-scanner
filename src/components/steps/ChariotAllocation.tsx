@@ -5,7 +5,7 @@ import CameraScanner from '@/components/CameraScanner'
 import ChariotRack, { ReceptionComposition } from '@/components/ChariotRack'
 import { previewContents, rackReceptions, receptionColor } from '@/lib/chariot-visual'
 import {
-  capacityAt, plateauCount, suggestPlateaux,
+  capacityAt, chariotDimensions, maxPlateauCapacity, maxPlateauCount, plateauCapacity, plateauCount, suggestPlateaux,
   type Chariot, type TriageState,
 } from '@/lib/chariot-allocation'
 import type { ScannerLot } from '@/lib/lot-qr'
@@ -19,7 +19,6 @@ interface Props {
 
 const button = 'rounded-lg border border-slate-200 p-3 text-left font-semibold disabled:opacity-50'
 const primary = 'rounded-lg bg-indigo-700 p-3 font-semibold text-white disabled:opacity-50'
-const positions = Array.from({ length: plateauCount }, (_, index) => index + 1)
 const format = (quantity: number) => quantity.toLocaleString('fr-FR')
 
 export default function ChariotAllocation({ lot, state, setState, request }: Props) {
@@ -27,8 +26,10 @@ export default function ChariotAllocation({ lot, state, setState, request }: Pro
   const [chariot, setChariot] = useState<Chariot | null>(null)
   const [barcode, setBarcode] = useState('')
   const [number, setNumber] = useState('')
+  const [trayCount, setTrayCount] = useState(String(plateauCount))
+  const [trayCapacity, setTrayCapacity] = useState(String(plateauCapacity))
   const [proposal, setProposal] = useState<Record<number, number>>({})
-  const [editing, setEditing] = useState(false)
+  const [loadingMode, setLoadingMode] = useState<'automatic' | 'manual'>('automatic')
   const [selected, setSelected] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -38,8 +39,9 @@ export default function ChariotAllocation({ lot, state, setState, request }: Pro
   const net = state.triage?.incube ?? 0
   const assigned = state.allocations.reduce((total, allocation) => total + allocation.quantity, 0)
   const remaining = Math.max(0, net - assigned)
-  const capacity = chariot ? positions.reduce((total, position) =>
-    total + capacityAt(chariot.contents, position, lot.id), 0) : 0
+  const dimensions = chariotDimensions(chariot ?? undefined)
+  const capacity = chariot ? Array.from({ length: dimensions.count }, (_, index) => index + 1)
+    .reduce((total, position) => total + capacityAt(chariot.contents, position, lot.id, dimensions.capacity), 0) : 0
   const quantity = Object.values(proposal).reduce((total, value) => total + value, 0)
   const maximum = Math.min(remaining, capacity)
   const preview = previewContents(chariot?.contents ?? [], proposal, {
@@ -52,9 +54,9 @@ export default function ChariotAllocation({ lot, state, setState, request }: Pro
   function openChariot(cart: Chariot) {
     setChariot(cart)
     setMode('idle')
-    setEditing(false)
+    setLoadingMode('automatic')
     setSelected(null)
-    setProposal(suggestPlateaux(cart.contents, lot.id, remaining))
+    setProposal(suggestPlateaux(cart.contents, lot.id, remaining, cart))
   }
 
   async function run(operation: () => Promise<void>) {
@@ -81,6 +83,8 @@ export default function ChariotAllocation({ lot, state, setState, request }: Pro
       } else if (field === 'barcode') {
         setBarcode(value)
         setNumber('')
+        setTrayCount(String(plateauCount))
+        setTrayCapacity(String(plateauCapacity))
         setMode('associate')
       } else {
         setError('Aucun chariot ne correspond à ce numéro. Scannez son code-barres pour l’associer.')
@@ -150,17 +154,33 @@ export default function ChariotAllocation({ lot, state, setState, request }: Pro
             <form className="space-y-3" onSubmit={event => {
               event.preventDefault()
               void run(async () => {
-                const result = await request<{ chariot: Chariot }>({ action: 'associate', number, barcode })
+                const result = await request<{ chariot: Chariot }>({
+                  action: 'associate', number, barcode, plateau_count: Number(trayCount), plateau_capacity: Number(trayCapacity),
+                })
                 openChariot(result.chariot)
               })
             }}>
-              <h4 className="font-semibold">Associer ce code-barres</h4>
-              <p className="break-all text-sm">Code-barres lu : <strong>{barcode}</strong></p>
-              <label className="block">N° figurant sur le chariot
+              <h4 className="font-semibold">Nouveau chariot</h4>
+              <div className="rounded-xl bg-teal-50 p-3 text-sm text-teal-900">
+                <p>Code-barres détecté</p><strong className="break-all">{barcode}</strong>
+                <p className="text-xs">Code original du chariot</p>
+              </div>
+              <label className="block">N° Chariot
                 <input className="mt-1 w-full rounded-lg border p-2" value={number}
-                  onChange={event => setNumber(event.target.value)} maxLength={120} required />
+                  onChange={event => setNumber(event.target.value)} maxLength={120} placeholder="Ex : 125" required />
               </label>
-              <button className={primary} disabled={busy}>Associer le code-barres</button>
+              <label className="block">Nombre de plateaux
+                <input className="mt-1 w-full rounded-lg border p-2" type="number" required min={1} max={maxPlateauCount}
+                  value={trayCount} onChange={event => setTrayCount(event.target.value)} />
+              </label>
+              <label className="block">Capacité par plateau
+                <input className="mt-1 w-full rounded-lg border p-2" type="number" required min={1} max={maxPlateauCapacity}
+                  value={trayCapacity} onChange={event => setTrayCapacity(event.target.value)} />
+              </label>
+              <div className="rounded-xl bg-slate-100 p-3 text-sm">
+                <p>Capacité totale</p><output className="font-bold">{format(Number(trayCount) * Number(trayCapacity))} OAC</output>
+              </div>
+              <button className={primary + ' w-full'} disabled={busy}>Enregistrer le chariot</button>
             </form>
           )}
           {mode !== 'idle' && (
@@ -178,33 +198,46 @@ export default function ChariotAllocation({ lot, state, setState, request }: Pro
               onClick={() => { setChariot(null); setError('') }}>Changer de chariot</button>
           </div>
           <p className="text-sm">{format(capacity)} places disponibles pour cette réception</p>
-          <label className="block text-sm font-semibold">Quantité à charger
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className={button} aria-pressed={loadingMode === 'automatic'} disabled={busy}
+              onClick={() => {
+                if (loadingMode === 'automatic') return
+                setLoadingMode('automatic')
+                setProposal(suggestPlateaux(chariot.contents, lot.id, quantity || maximum, chariot))
+              }}>Remplissage automatique</button>
+            <button type="button" className={button} aria-pressed={loadingMode === 'manual'} disabled={busy}
+              onClick={() => {
+                if (loadingMode === 'manual') return
+                setLoadingMode('manual')
+                setProposal({})
+                setSelected(null)
+              }}>Remplissage manuel</button>
+          </div>
+          {loadingMode === 'automatic' ? <label className="block text-sm font-semibold">Quantité à charger
             <input className="mt-1 w-full rounded-lg border p-2" type="number" min="0" max={maximum}
               value={quantity} disabled={busy} onChange={event => {
                 const amount = Math.min(maximum, Math.max(0, Math.trunc(Number(event.target.value) || 0)))
-                setProposal(suggestPlateaux(chariot.contents, lot.id, amount))
+                setProposal(suggestPlateaux(chariot.contents, lot.id, amount, chariot))
               }} />
-          </label>
-          <button type="button" className={button + ' w-full'} disabled={busy || maximum === 0}
-            onClick={() => setProposal(suggestPlateaux(chariot.contents, lot.id, maximum))}>Compléter le chariot</button>
-          <ChariotRack contents={preview} proposal={proposal} selected={selected} onSelect={setSelected} />
+          </label> : <p className="text-sm">Sélectionnez les plateaux à charger. Total proposé : <strong>{format(quantity)} OAC</strong>.</p>}
+          {loadingMode === 'automatic' && quantity > 0 && (
+            <button type="button" className={button} disabled={busy}
+              onClick={() => setLoadingMode('manual')}>Ajuster la proposition</button>
+          )}
+          <ChariotRack contents={preview} dimensions={chariot} proposal={proposal} selected={selected} onSelect={setSelected} />
           <ReceptionComposition contents={preview} proposedId={lot.id} proposedQuantity={quantity} />
-          <button type="button" className={button} disabled={busy}
-            onClick={() => { setEditing(!editing); if (selected === null) setSelected(1) }}>
-            {editing ? 'Terminer l’ajustement' : 'Ajuster les plateaux'}
-          </button>
           {selected !== null && (
             <div className="space-y-2 rounded-xl bg-slate-100 p-3 text-sm">
-              <h4 className="font-semibold">Plateau {selected <= 16 ? 'avant' : 'arrière'} n° {((selected - 1) % 16) + 1}</h4>
+              <h4 className="font-semibold">Plateau {selected <= dimensions.frontCount ? 'avant' : 'arrière'} n° {selected <= dimensions.frontCount ? selected : selected - dimensions.frontCount}</h4>
               {rackReceptions(preview.filter(item => item.position === selected)).map(item => (
                 <p key={item.lot_id} className="flex items-center gap-2"><span className="h-3 w-3 shrink-0 rounded" style={{ background: receptionColor(item.lot_id) }} />{item.lot} · {item.reception} · {item.quantity} OAC</p>
               ))}
-              {editing ? (
+              {loadingMode === 'manual' ? (
                 <label className="block">OAC à ajouter sur ce plateau
                   <input className="ml-2 w-20 rounded border p-1" type="number" min="0" disabled={busy}
-                    max={capacityAt(chariot.contents, selected, lot.id)} value={proposal[selected] ?? 0}
+                    max={capacityAt(chariot.contents, selected, lot.id, dimensions.capacity)} value={proposal[selected] ?? 0}
                     onChange={event => {
-                      const limit = Math.min(capacityAt(chariot.contents, selected, lot.id),
+                      const limit = Math.min(capacityAt(chariot.contents, selected, lot.id, dimensions.capacity),
                         remaining - quantity + (proposal[selected] ?? 0))
                       const next = Math.max(0, Math.min(limit, Math.trunc(Number(event.target.value) || 0)))
                       setProposal({ ...proposal, [selected]: next })

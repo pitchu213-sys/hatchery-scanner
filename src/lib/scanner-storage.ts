@@ -1,8 +1,6 @@
-import { plateauCapacity, plateauCount, type PlateauContent } from './chariot-allocation'
+import { chariotDimensions, type ChariotDimensions, type PlateauContent } from './chariot-allocation'
 
-export const chariotCapacity = plateauCapacity * plateauCount
-
-export interface StockChariot {
+export interface StockChariot extends ChariotDimensions {
   load_id: string
   number: string
   quantity: number
@@ -30,7 +28,8 @@ export type StockFilter = 'all' | 'complete' | 'incomplete'
 
 export function filterStock(chariots: StockChariot[], filter: StockFilter) {
   return chariots.filter(chariot => filter === 'all'
-    || (filter === 'complete' ? chariot.quantity === chariotCapacity : chariot.quantity < chariotCapacity))
+    || (filter === 'complete' ? chariot.quantity === chariotDimensions(chariot).total
+      : chariot.quantity < chariotDimensions(chariot).total))
 }
 
 export function storageDays(date: string, now = new Date()) {
@@ -40,14 +39,15 @@ export function storageDays(date: string, now = new Date()) {
 }
 
 export function describePlateaux(chariot: StockChariot) {
-  const positions = Array.from({ length: plateauCount }, (_, index) => {
+  const { count, capacity, frontCount } = chariotDimensions(chariot)
+  const positions = Array.from({ length: count }, (_, index) => {
     const contents = chariot.contents.filter(entry => entry.position === index + 1)
     const quantity = contents.reduce((sum, entry) => sum + entry.quantity, 0)
     const state = contents.length > 1 ? 'mixed' : quantity === 0 ? 'empty'
-      : quantity === plateauCapacity ? 'full' : 'partial'
+      : quantity === capacity ? 'full' : 'partial'
     return { position: index + 1, contents, quantity, state }
   })
-  return { front: positions.slice(0, 16), rear: positions.slice(16) }
+  return { front: positions.slice(0, frontCount), rear: positions.slice(frontCount) }
 }
 
 export async function loadStorage(token: string, options: { barcode?: string; signal?: AbortSignal } = {}) {

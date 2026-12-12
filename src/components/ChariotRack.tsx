@@ -1,8 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { plateauCapacity, type PlateauContent } from '@/lib/chariot-allocation'
-import { rackReceptions, rackTrays, receptionColor, rackCapacity } from '@/lib/chariot-visual'
+import { chariotDimensions, type ChariotDimensions, type PlateauContent } from '@/lib/chariot-allocation'
+import { rackReceptions, rackTrays, receptionColor } from '@/lib/chariot-visual'
 import { storageDays } from '@/lib/scanner-storage'
 
 const format = (quantity: number) => quantity.toLocaleString('fr-FR')
@@ -12,6 +12,7 @@ const trayMetal = 'linear-gradient(#dbe3e8,#9caab5)'
 
 interface Props {
   contents: PlateauContent[]
+  dimensions?: ChariotDimensions
   proposal?: Record<number, number>
   compact?: boolean
   selected?: number | null
@@ -47,12 +48,13 @@ export function ReceptionComposition({ contents, proposedId, proposedQuantity = 
   )
 }
 
-export default function ChariotRack({ contents, proposal = {}, compact = false, selected, onSelect }: Props) {
+export default function ChariotRack({ contents, dimensions, proposal = {}, compact = false, selected, onSelect }: Props) {
   const [internalSelection, setInternalSelection] = useState<number | null>(null)
   const [side, setSide] = useState<'both' | 'front' | 'rear'>('both')
-  const trays = rackTrays(contents)
+  const { count, capacity: plateauCapacity, total: rackCapacity, frontCount } = chariotDimensions(dimensions)
+  const trays = rackTrays(contents, dimensions)
   const current = onSelect ? selected : internalSelection
-  const faces = compact || side === 'both' ? [0, 1] : side === 'front' ? [0] : [1]
+  const faces = count === 1 ? [0] : compact || side === 'both' ? [0, 1] : side === 'front' ? [0] : [1]
   const total = trays.reduce((sum, tray) => sum + tray.quantity, 0)
   const chosen = trays.find(tray => tray.position === current)
   return (
@@ -65,11 +67,11 @@ export default function ChariotRack({ contents, proposal = {}, compact = false, 
         <div className="flex h-2 overflow-hidden rounded-full bg-slate-200" aria-label="Répartition des réceptions">
           {rackReceptions(contents).map(entry => <span key={entry.lot_id} style={{ width: (entry.quantity / rackCapacity * 100) + '%', background: receptionColor(entry.lot_id) }} />)}
         </div>
-        <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 text-xs">
+        {count > 1 && <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 text-xs">
           {([['front','Avant'],['both','Les deux'],['rear','Arrière']] as const).map(([value,label]) =>
             <button type="button" key={value} aria-pressed={side === value} onClick={() => setSide(value)}
               className={'rounded-md px-1 py-2 font-semibold ' + (side === value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600')}>{label}</button>)}
-        </div>
+        </div>}
       </>}
       <div className={compact ? 'grid grid-cols-2 gap-1' : 'grid gap-2 rounded-xl bg-slate-100 p-2 ' + (faces.length === 2 ? 'grid-cols-2' : 'grid-cols-1')}>
         {faces.map(face => (
@@ -77,8 +79,8 @@ export default function ChariotRack({ contents, proposal = {}, compact = false, 
             {!compact && <p className="mb-2 text-center text-[11px] font-bold uppercase tracking-wide text-slate-600">{face === 0 ? 'Face avant' : 'Face arrière'}</p>}
             <div className={compact ? 'relative rounded-sm px-1 py-1' : 'relative rounded-sm px-[7px] py-2 shadow-md'} style={{ background: metal, border: '1px solid #8795a1' }}>
               <div className={compact ? 'grid gap-px bg-slate-300 p-px' : 'grid gap-[3px] rounded-sm bg-slate-300 p-1'}>
-                {trays.slice(face * 16, face * 16 + 16).map(tray => {
-                  const number = (tray.position - 1) % 16 + 1
+                {trays.slice(face ? frontCount : 0, face ? count : frontCount).map(tray => {
+                  const number = tray.position - face * frontCount
                   const label = (face === 0 ? 'Avant' : 'Arrière') + ' ' + number + ', ' + tray.quantity + ' OAC' + (tray.entries.length > 1 ? ', mixte' : '')
                   const row = <div className={compact ? 'flex h-[4px] overflow-hidden rounded-[1px]' : 'flex h-[9px] overflow-hidden rounded-[2px] shadow-sm'} style={{ background: trayMetal }}>
                     {tray.entries.map(entry => <span key={entry.lot_id} style={{ width: (entry.quantity / plateauCapacity * 100) + '%', background: receptionColor(entry.lot_id) }} />)}
@@ -114,7 +116,7 @@ export default function ChariotRack({ contents, proposal = {}, compact = false, 
       {!compact && <>
         <p className="text-xs text-slate-600">Gris : vide · Plusieurs couleurs : plateau mixte{Object.values(proposal).some(q => q > 0) ? ' · + : chargement proposé' : ''}</p>
         {chosen && !onSelect && <div className="rounded-xl bg-slate-100 p-3 text-sm">
-          <strong>Plateau {chosen.position <= 16 ? 'avant' : 'arrière'} {((chosen.position - 1) % 16) + 1} · {chosen.quantity}/{plateauCapacity} OAC</strong>
+          <strong>Plateau {chosen.position <= frontCount ? 'avant' : 'arrière'} {chosen.position <= frontCount ? chosen.position : chosen.position - frontCount} · {chosen.quantity}/{plateauCapacity} OAC</strong>
           {chosen.entries.map(entry => <p key={entry.lot_id} className="mt-1 flex items-center gap-2"><span className="h-3 w-3 shrink-0 rounded" style={{background: receptionColor(entry.lot_id)}}/>{entry.lot} · {entry.reception} · {entry.quantity} OAC</p>)}
         </div>}
       </>}

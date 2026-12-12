@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { lotIdPattern } from '@/lib/lot-qr'
 import { supabaseAdmin as db } from '@/lib/supabase'
+import { maxPlateauCapacity, maxPlateauCount, plateauCapacity, plateauCount } from '@/lib/chariot-allocation'
 import { getScannerActor, scannerError as errorResponse } from '@/lib/scanner-access'
 
 const triageSelection = 'id, bon_triage, incube'
@@ -51,7 +52,7 @@ async function getTriageState(lotId: string) {
 }
 
 async function getChariot(hatcheryId: string, field: 'number' | 'barcode', value: string) {
-  const { data: cart, error } = await db.from('scanner_chariots').select('id, number, barcode')
+  const { data: cart, error } = await db.from('scanner_chariots').select('id, number, barcode, plateau_count, plateau_capacity')
     .eq('hatchery_id', hatcheryId).eq(field, value).maybeSingle()
   if (error || !cart) {
     if (error) throw error
@@ -136,15 +137,21 @@ export async function POST(req: Request) {
     if (body.action === 'associate') {
       const number = clean(body.number)
       const barcode = clean(body.barcode)
+      const trayCount = body.plateau_count ?? plateauCount
+      const trayCapacity = body.plateau_capacity ?? plateauCapacity
       if (!validIdentifier(number) || !validIdentifier(barcode)) {
         return errorResponse('Indiquez le numéro et le code-barres du chariot.', 400)
+      }
+      if (!Number.isInteger(trayCount) || trayCount < 1 || trayCount > maxPlateauCount
+        || !Number.isInteger(trayCapacity) || trayCapacity < 1 || trayCapacity > maxPlateauCapacity) {
+        return errorResponse('Indiquez un nombre de plateaux et une capacité valides.', 400)
       }
       const linked = await db.from('scanner_chariots').update({ barcode })
         .eq('hatchery_id', hatcheryId).eq('number', number).is('barcode', null).select('id').maybeSingle()
       if (linked.data) return await getChariot(hatcheryId, 'barcode', barcode)
       if (linked.error && linked.error.code !== '23505') throw linked.error
       const error = linked.error ?? (await db.from('scanner_chariots')
-        .insert({ hatchery_id: hatcheryId, number, barcode })).error
+        .insert({ hatchery_id: hatcheryId, number, barcode, plateau_count: trayCount, plateau_capacity: trayCapacity })).error
       if (error?.code === '23505') {
         const response = await getChariot(hatcheryId, 'barcode', barcode)
         const current = await response.json()

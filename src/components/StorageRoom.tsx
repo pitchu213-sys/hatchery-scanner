@@ -3,11 +3,12 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArchiveBoxIcon, ArrowLeftIcon, QrCodeIcon } from '@heroicons/react/24/outline'
 import {
-  chariotCapacity, filterStock, loadStorage, storageDays,
+  filterStock, loadStorage, storageDays,
   type IncubationPlan, type StockChariot, type StockFilter, type StorageSnapshot,
 } from '@/lib/scanner-storage'
 import { useScannerSession } from '@/lib/scanner-session'
 import ChariotRack, { ReceptionComposition } from '@/components/ChariotRack'
+import { chariotDimensions } from '@/lib/chariot-allocation'
 
 const format = (value: number) => value.toLocaleString('fr-FR')
 const dateLabel = (value: string) => value.split('-').reverse().join('/')
@@ -173,13 +174,13 @@ export default function StorageRoom({ barcode, onScan }: { barcode?: string; onS
                     J+{storageDays(chariot.oldest_reception)}
                   </span>
                 </div>
-                <ChariotRack contents={chariot.contents} compact />
+                <ChariotRack contents={chariot.contents} dimensions={chariot} compact />
                 <p className="break-words text-center text-xs text-slate-600">{chariot.lots.join(' / ')}</p>
                 <p className="text-center text-sm font-bold">{format(chariot.quantity)} OAC</p>
-                <progress className="h-1.5 w-full accent-teal-700" value={chariot.quantity} max={chariotCapacity}
+                <progress className="h-1.5 w-full accent-teal-700" value={chariot.quantity} max={chariotDimensions(chariot).total}
                   aria-label="Taux de remplissage" />
                 <div className="text-center text-xs text-slate-600">{dateLabel(chariot.oldest_reception)}</div>
-                <div className="text-center text-xs font-semibold text-teal-800">{chariot.quantity === chariotCapacity ? 'Complet' : 'Incomplet'}</div>
+                <div className="text-center text-xs font-semibold text-teal-800">{chariot.quantity === chariotDimensions(chariot).total ? 'Complet' : 'Incomplet'}</div>
               </button>
             ))}
           </div>
@@ -200,7 +201,7 @@ export default function StorageRoom({ barcode, onScan }: { barcode?: string; onS
             <h3 className="text-lg font-bold">{selected.number}</h3>
             <p className="text-sm text-slate-600">{selected.lots.join(' / ')} · {dateLabel(selected.oldest_reception)} · J+{storageDays(selected.oldest_reception)}</p>
           </div>
-          <p className="text-sm"><strong>{format(selected.quantity)} OAC</strong> · {Math.round(selected.quantity / chariotCapacity * 100)} % · {format(chariotCapacity - selected.quantity)} places libres</p>
+          <p className="text-sm"><strong>{format(selected.quantity)} OAC</strong> · {Math.round(selected.quantity / chariotDimensions(selected).total * 100)} % · {format(chariotDimensions(selected).total - selected.quantity)} places libres</p>
           {barcode ? (
             <form onSubmit={confirmIncubation} className="space-y-2 rounded-xl bg-teal-50 p-3">
               <h4 className="font-semibold">Mise en incubation</h4>
@@ -225,7 +226,7 @@ export default function StorageRoom({ barcode, onScan }: { barcode?: string; onS
             </form>
           ) : <button type="button" className={action} onClick={onScan}>Scanner pour mettre en incubation</button>}
           <h4 className="font-semibold">Composition des plateaux</h4>
-          <ChariotRack contents={selected.contents} />
+          <ChariotRack contents={selected.contents} dimensions={selected} />
           <ReceptionComposition contents={selected.contents} />
         </div>
       )}

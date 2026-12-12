@@ -1,6 +1,4 @@
-import { plateauCapacity, plateauCount, type PlateauContent } from './chariot-allocation'
-
-export const rackCapacity = plateauCount * plateauCapacity
+import { chariotDimensions, type ChariotDimensions, type PlateauContent } from './chariot-allocation'
 
 // A reception UUID, not the rotation code, determines the colour everywhere.
 export function receptionColor(id: string) {
@@ -21,8 +19,8 @@ export function rackReceptions(contents: PlateauContent[]) {
     a.reception_date.localeCompare(b.reception_date) || a.lot_id.localeCompare(b.lot_id))
 }
 
-export function rackTrays(contents: PlateauContent[]) {
-  return Array.from({ length: plateauCount }, (_, index) => {
+export function rackTrays(contents: PlateauContent[], cart?: ChariotDimensions) {
+  return Array.from({ length: chariotDimensions(cart).count }, (_, index) => {
     const position = index + 1
     const entries = rackReceptions(contents.filter(entry => entry.position === position))
     const quantity = entries.reduce((sum, entry) => sum + entry.quantity, 0)
