@@ -17,14 +17,15 @@ const fmt = (n: number) => n.toLocaleString('fr-FR')
 const date = (s: string) => s.split('-').reverse().join('/')
 const cycleLabels = { loading: 'En chargement', incubating: 'En incubation', transferring: 'En transfert' }
 
-export default function IncubatorRoom({ barcode, onChariot, onUnknownChariot }: {
+export default function IncubatorRoom({ barcode, registerOnUnknown = false, onChariot, onUnknownChariot }: {
   barcode: string
+  registerOnUnknown?: boolean
   onChariot: () => void
   onUnknownChariot: () => void
 }) {
   const { client, token, checking, error: connectionError, retry } = useScannerSession()
   const [equipment, setEquipment] = useState<ScannedEquipment | null>(null)
-  const [register, setRegister] = useState(false)
+  const [register, setRegister] = useState(registerOnUnknown)
   const [plan, setPlan] = useState('')
   const [scanCart, setScanCart] = useState(false)
   const [cart, setCart] = useState<{ value: StockChariot; barcode: string } | null>(null)
