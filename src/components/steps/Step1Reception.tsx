@@ -1,9 +1,10 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { playScanBeep, playErrorTone } from '@/lib/sound'
 import QRCodeModal from '@/components/QRCodeModal'
 import { lotIdPattern } from '@/lib/lot-qr'
+import { useScannerSession } from '@/lib/scanner-session'
 import {
   CheckCircleIcon,
   QrCodeIcon,
@@ -34,11 +35,15 @@ interface ResponsableRef {
 }
 
 export default function Step1Reception() {
+  const { client, token } = useScannerSession()
+  const submittingRef = useRef(false)
+
   // References from Hatchery App
   const [rotations, setRotations] = useState<RotationRef[]>([])
   const [transporteurs, setTransporteurs] = useState<TransporteurRef[]>([])
   const [responsables, setResponsables] = useState<ResponsableRef[]>([])
   const [loadingRefs, setLoadingRefs] = useState(true)
+  const [refsError, setRefsError] = useState('')
 
   // Selected & Computed Fields
   const [selectedRotationCode, setSelectedRotationCode] = useState<string>('')
@@ -70,36 +75,65 @@ export default function Step1Reception() {
 
   // 1. Fetch reference data from Hatchery App on mount
   useEffect(() => {
+    if (!token) return
+    const controller = new AbortController()
     async function loadRefs() {
       try {
         setLoadingRefs(true)
-        const res = await fetch('/api/references')
+        setRefsError('')
+        const res = await fetch('/api/references', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+          signal: controller.signal,
+        })
         const data = await res.json()
+        if (controller.signal.aborted) return
 
-        if (data.rotations && data.rotations.length > 0) {
+        if (res.status === 401) {
+          void client?.auth.signOut({ scope: 'local' })
+          return
+        }
+        if (!res.ok) {
+          throw new Error(data.error || 'Impossible de charger les références.')
+        }
+
+        if (Array.isArray(data.rotations) && data.rotations.length > 0) {
           setRotations(data.rotations)
           // Default to first rotation
           applyRotation(data.rotations[0], receptionDate)
+        } else {
+          setRotations([])
+          setSelectedRotationCode('')
         }
 
-        if (data.transporteurs && data.transporteurs.length > 0) {
+        if (Array.isArray(data.transporteurs) && data.transporteurs.length > 0) {
           setTransporteurs(data.transporteurs)
           setChauffeurNom(data.transporteurs[0].nom_prenom)
           setTransporteurCode(data.transporteurs[0].code)
+        } else {
+          setTransporteurs([])
+          setChauffeurNom('')
+          setTransporteurCode('')
         }
 
-        if (data.responsables && data.responsables.length > 0) {
+        if (Array.isArray(data.responsables) && data.responsables.length > 0) {
           setResponsables(data.responsables)
           setResponsableNom(data.responsables[0].nom)
+        } else {
+          setResponsables([])
+          setResponsableNom('')
         }
-      } catch (err) {
+      } catch (err: any) {
+        if (controller.signal.aborted) return
         console.error('Failed to load references:', err)
+        setRefsError(err?.message || 'Impossible de charger les références.')
       } finally {
-        setLoadingRefs(false)
+        if (!controller.signal.aborted) setLoadingRefs(false)
       }
     }
-    loadRefs()
-  }, [])
+    void loadRefs()
+    return () => controller.abort()
+  }, [client, token])
 
   // Helper to apply rotation and recalculate age
   const applyRotation = (rot: RotationRef, recDate: string) => {
@@ -154,19 +188,31 @@ export default function Step1Reception() {
   const handleCreateLot = async (e: React.FormEvent) => {
     e.preventDefault()
 
+    if (submittingRef.current) return
+    if (!token) {
+      alert('Reconnectez-vous à Hatchery.')
+      return
+    }
     if (!selectedRotationCode || !quantity) {
       alert('Veuillez sélectionner un Lot (Rotation) et indiquer la quantité reçue.')
       return
     }
 
+    submittingRef.current = true
     setCreating(true)
+    setQrModalOpen(false)
+    setCreatedLotCode('')
+    setCreatedLotSubtext('')
 
     try {
       const res = await fetch('/api/lots', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
         body: JSON.stringify({
-          code_rotation: selectedRotationCode,
+          rotation_code: selectedRotationCode,
           bon_reception_no: bonReceptionNo.trim(),
           reception_date: receptionDate,
           flock_age_weeks: ageWeeks,
@@ -182,15 +228,20 @@ export default function Step1Reception() {
       })
 
       const result = await res.json()
-      if (!res.ok || result.error || !lotIdPattern.test(result.lot?.id ?? '')) {
+      if (res.status === 401) {
+        void client?.auth.signOut({ scope: 'local' })
+        throw new Error(result.error || 'Reconnectez-vous à Hatchery.')
+      }
+      if (!res.ok || result.success === false || result.error || !lotIdPattern.test(result.lot?.id ?? '')) {
         throw new Error(result.error || 'Erreur lors de la création du lot')
       }
 
       playScanBeep(1200, 0.2)
       const officialLotCode = `LOT-${result.lot.id}`
+      const savedBonNo = result.lot.bon_reception_no || bonReceptionNo
       setCreatedLotCode(officialLotCode)
       setCreatedLotSubtext(
-        `Lot ${selectedRotationCode} (${strain}) — ${quantity.toLocaleString('fr-FR')} OAC • ${bonReceptionNo}`
+        `Lot ${selectedRotationCode} (${strain}) — ${quantity.toLocaleString('fr-FR')} OAC • ${savedBonNo}`
       )
       setQrModalOpen(true)
 
@@ -202,6 +253,7 @@ export default function Step1Reception() {
       playErrorTone()
       alert('Erreur création lot: ' + (e?.message || 'Erreur inconnue'))
     } finally {
+      submittingRef.current = false
       setCreating(false)
     }
   }
@@ -239,8 +291,15 @@ export default function Step1Reception() {
         </div>
       )}
 
+      {/* References load error */}
+      {!loadingRefs && refsError && (
+        <div role="alert" className="bg-red-50 rounded-2xl p-4 text-center border border-red-200 text-red-800 text-xs font-bold">
+          {refsError}
+        </div>
+      )}
+
       {/* Main Reception Form */}
-      {!loadingRefs && (
+      {!loadingRefs && !refsError && (
         <form
           onSubmit={handleCreateLot}
           className="bg-white rounded-2xl p-4 space-y-3.5 shadow-sm border border-slate-200"

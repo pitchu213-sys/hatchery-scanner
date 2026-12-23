@@ -21,12 +21,14 @@ function getClient() {
 export function useScannerSession() {
   const [client, setClient] = useState<SupabaseClient | null>(null)
   const [token, setToken] = useState<string | null>(null)
+  const [userEmail, setUserEmail] = useState<string | null>(null)
   const [checking, setChecking] = useState(true)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let active = true
+    let settled = false
     let unsubscribe: (() => void) | undefined
     setChecking(true)
     setError('')
@@ -34,10 +36,22 @@ export function useScannerSession() {
       if (!active) return
       setClient(authClient)
       const { data: { subscription } } = authClient.auth.onAuthStateChange((_event, session) => {
+        if (!active) return
+        settled = true
         setToken(session?.access_token ?? null)
+        setUserEmail(session?.user?.email ?? null)
         setChecking(false)
       })
       unsubscribe = () => subscription.unsubscribe()
+      void authClient.auth.getSession().then(({ data }) => {
+        if (!active || settled) return
+        setToken(data.session?.access_token ?? null)
+        setUserEmail(data.session?.user?.email ?? null)
+        setChecking(false)
+      }).catch(() => {
+        if (!active || settled) return
+        setChecking(false)
+      })
     }).catch(() => {
       if (!active) return
       setError('Connexion Hatchery indisponible. Réessayez.')
@@ -46,5 +60,14 @@ export function useScannerSession() {
     return () => { active = false; unsubscribe?.() }
   }, [attempt])
 
-  return { client, token, checking, error, retry: () => setAttempt(value => value + 1) }
+  const signOut = async () => {
+    try {
+      await client?.auth.signOut()
+    } finally {
+      setToken(null)
+      setUserEmail(null)
+    }
+  }
+
+  return { client, token, userEmail, checking, error, signOut, retry: () => setAttempt(value => value + 1) }
 }

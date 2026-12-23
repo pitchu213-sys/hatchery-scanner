@@ -16,7 +16,7 @@ async function getContext(req: Request, lotId: unknown) {
   const lot = await db.from('lots').select('id, hatchery_id, closed_at').eq('id', lotId).maybeSingle()
   if (lot.error) throw lot.error
   if (!lot.data) return { error: errorResponse('Réception introuvable.', 404) }
-  if (!context.isSuperAdmin && context.hatcheryId !== lot.data.hatchery_id) {
+  if (context.hatcheryId !== lot.data.hatchery_id) {
     return { error: errorResponse('Accès interdit à ce couvoir.', 403) }
   }
   if (lot.data.closed_at) return { error: errorResponse('Cette réception est clôturée.', 409) }

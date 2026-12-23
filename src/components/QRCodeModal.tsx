@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import { XMarkIcon, PrinterIcon, ArrowDownTrayIcon } from '@heroicons/react/24/outline'
 
@@ -22,8 +22,11 @@ export default function QRCodeModal({
   badgeText
 }: QRCodeModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const [renderError, setRenderError] = useState(false)
 
   useEffect(() => {
+    let active = true
+    setRenderError(false)
     if (isOpen && code && canvasRef.current) {
       QRCode.toCanvas(canvasRef.current, code, {
         width: 260,
@@ -32,8 +35,12 @@ export default function QRCodeModal({
           dark: '#0f172a',
           light: '#ffffff'
         }
+      }).catch(err => {
+        console.error('QR generation failed:', err)
+        if (active) setRenderError(true)
       })
     }
+    return () => { active = false }
   }, [isOpen, code])
 
   if (!isOpen) return null
@@ -73,7 +80,13 @@ export default function QRCodeModal({
 
         {/* QR Code Container */}
         <div className="bg-white p-4 rounded-2xl inline-block shadow-inner mx-auto">
-          <canvas ref={canvasRef} className="mx-auto" />
+          {renderError ? (
+            <p role="alert" className="text-xs font-bold text-red-700 py-8 px-4">
+              Impossible de générer l’image du QR code.
+            </p>
+          ) : (
+            <canvas ref={canvasRef} className="mx-auto" />
+          )}
         </div>
 
         {/* Identifier Badge */}
